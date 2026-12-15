@@ -1,0 +1,81 @@
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+
+namespace HiroCards;
+[HarmonyPatch(typeof(NCard),"Reload")]
+internal static class OnReload
+{
+    [HarmonyPriority(Priority.Last)]
+    static void Postfix(NCard __instance)=>Catalog.Refresh(__instance);
+}
+[HarmonyPatch(typeof(NCard),nameof(NCard.UpdateVisuals))]
+internal static class OnUpdate
+{
+    [HarmonyPriority(Priority.Last)]
+    static void Postfix(NCard __instance)=>Catalog.Refresh(__instance);
+}
+[HarmonyPatch(typeof(NCard),nameof(NCard.SetPortraitTexture))]
+internal static class OnInspect
+{
+    static void Postfix(NCard __instance)=>Catalog.Refresh(__instance,true);
+}
+[HarmonyPatch(typeof(NCard),nameof(NCard.OnFreedToPool))]
+internal static class BeforeRecycle
+{
+    static void Prefix(NCard __instance)=>Catalog.Release(__instance);
+}
+[HarmonyPatch(typeof(NCard),nameof(NCard.OnReturnedFromPool))]
+internal static class BeforeReuse
+{
+    static void Prefix(NCard __instance)=>Catalog.Release(__instance);
+}
+
+internal static class Gilt
+{
+    internal static readonly Shader Shader=new(){ Code="""
+shader_type canvas_item;
+render_mode unshaded;
+uniform sampler2D painting:source_color, filter_linear_mipmap, repeat_disable;
+uniform vec4 edge;
+uniform float drop;
+uniform float fit;
+uniform float shine;
+uniform float fade;
+varying vec4 tint;
+void vertex(){
+    tint=COLOR;
+}
+void fragment(){
+    vec2 base=vec2(edge.x,edge.y);
+    vec2 size=vec2(1.-2.*edge.x,1.-edge.y-edge.z);
+    vec2 coord=(UV-base)/size;
+    vec2 metric=vec2(1.,1.40666667);
+    vec2 dist=abs((UV-base-size*.5)*metric)-size*metric*.5+edge.w;
+    float sdf=length(max(dist,vec2(0.))) + min(max(dist.x,dist.y),0.)-edge.w;
+    float aa=max(fwidth(sdf),.0001);
+    float mask=1.-smoothstep(-.5*aa,.5*aa,sdf);
+    vec2 paper=coord;
+    float ratio=(size.x/(1.40666667*size.y))/max(fit,.1);
+    if(ratio>1.){
+        paper.y=coord.y/ratio;
+    }else{
+        paper.x=(coord.x-.5)*ratio+.5;
+    }
+    paper.y-=drop;
+    vec3 ink=texture(painting,paper).rgb;
+    ink*=mix(.38,1.,smoothstep(-.01,.035,paper.y));
+    ink*=.72+.28*smoothstep(.0,.065,-sdf);
+    ink=mix(ink,vec3(.016,.006,.018),smoothstep(fade,.778,UV.y)*.84);
+    vec4 frame=texture(TEXTURE,UV);
+    if(shine>.5){
+        float sweep=fract(TIME*.185)*2.7-.75;
+        float light=smoothstep(.0,1.,max(0.,1.-abs(sweep-(UV.x*.74+UV.y*.35))/.13));
+        frame.rgb+=vec3(.22,.16,.06)*light*frame.a;
+    }
+    float a=frame.a+mask*(1.-frame.a);
+    vec3 col=(ink*mask*(1.-frame.a)+frame.rgb*frame.a)/max(a,.0001);
+    COLOR=vec4(col,a)*tint;
+}
+""" };
+}

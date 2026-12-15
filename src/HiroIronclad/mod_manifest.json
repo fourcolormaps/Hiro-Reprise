@@ -1,0 +1,12 @@
+{
+  "id": "HiroIronclad",
+  "name": "二阶堂希罗 · 如果再来一次",
+  "author": "四色地图和GPT-6.3 Astra",
+  "description": "非官方同人作品 · AI利用。替换铁甲战士外观，含 44 套出牌动作、跨幕同行与原创配乐。在主菜单打开「希罗演出设置」或「演出册」。不改数值与规则。",
+  "version": "1.0.0",
+  "has_pck": true,
+  "has_dll": true,
+  "affects_gameplay": false,
+  "dependencies": [],
+  "min_game_version": "0.115.0"
+}

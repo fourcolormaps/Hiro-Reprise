@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>HiroIronclad</AssemblyName>
+    <Version>1.0.0</Version>
+    <Authors>四色地图和GPT-6.3 Astra</Authors>
+    <Company>四色地图和GPT-6.3 Astra</Company>
+    <Product>如果再来一次 · HiroIronclad</Product>
+    <Description>Unofficial fan-made visual mod. AI-assisted art. AI利用。</Description>
+    <Deterministic>true</Deterministic>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/_/HiroIronclad</PathMap>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PortraitDir)' != ''">
+    <EmbeddedResource Include="$(PortraitDir)/AttackPortrait.png" LogicalName="HiroIronclad.AttackPortrait.png" />
+    <EmbeddedResource Include="$(PortraitDir)/SkillPortrait.png" LogicalName="HiroIronclad.SkillPortrait.png" />
+    <EmbeddedResource Include="$(PortraitDir)/PowerPortrait.png" LogicalName="HiroIronclad.PowerPortrait.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="sts2"><HintPath>$(GameDataDir)/sts2.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(GameDataDir)/GodotSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(GameDataDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

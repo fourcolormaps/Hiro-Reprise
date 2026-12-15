@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <!-- The Workshop assemblies were built outside Git. Keep their identity stable. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <NuGetAudit>false</NuGetAudit>
+    <GameDataDir Condition="'$(GameDataDir)' == ''">$(STS2_DATA_DIR)</GameDataDir>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,12 @@
+{
+  "id": "HiroCards",
+  "name": "二阶堂希罗 · 铁甲战士卡牌",
+  "description": "非官方同人作品 · AI利用。90 张战士全幅卡面，6 套卡框。可独立使用，同时开启角色模块时可选 4 张双人异画。保留费用、数值与牌效。",
+  "author": "四色地图和GPT-6.3 Astra",
+  "version": "1.1.1",
+  "has_dll": true,
+  "has_pck": false,
+  "affects_gameplay": false,
+  "dependencies": [],
+  "min_game_version": "0.115.0"
+}
