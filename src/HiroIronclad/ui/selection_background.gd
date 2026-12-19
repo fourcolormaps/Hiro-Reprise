@@ -173,9 +173,15 @@ func set_demo_time(value: float) -> void:
         petal.modulate=Color(1,1,1,0.50*fade)
 
 func fit_screen() -> void:
-    if screen==null or backdrop==null or screen.size.x<1.0 or screen.size.y<1.0:
+    # A skin switch can detach this background before its queued layout pass.
+    if not is_inside_tree() or is_queued_for_deletion():
         return
-    var transform_in_screen: Transform2D=get_parent().get_transform()
+    var host := get_parent() as CanvasItem
+    if not is_instance_valid(host) or not is_instance_valid(screen) or not is_instance_valid(backdrop):
+        return
+    if screen.size.x<1.0 or screen.size.y<1.0:
+        return
+    var transform_in_screen: Transform2D=host.get_transform()
     var zoom_parent: Vector2=transform_in_screen.get_scale()
     if minf(zoom_parent.x,zoom_parent.y)<0.0001:
         return

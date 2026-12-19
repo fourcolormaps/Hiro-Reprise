@@ -28,13 +28,14 @@ internal static class CardCastVisualPatch
             var node = NCombatRoom.Instance?.GetCreatureNode(player.Creature);
             if(node!=null && PowerVisualSystem.Creatures.TryGetValue(player.Creature,out var actor)){
                 actor.TimeReversal=cardPlay.Card is MegaCrit.Sts2.Core.Models.Cards.NotYet;
+                SignatureEffects.ObserveCost(cardPlay,actor);
                 if(actor.BeginSkillOrPower(cardPlay,node))return;
             }
             if (cardPlay.Card.Type is not (CardType.Skill or CardType.Power)) return;
             var spine = node?.Visuals.GetNodeOrNull<Node2D>("Visuals");
             if (!ShouldCast(cardPlay.Card.Type, true, true, spine?.HasMeta("hiro_ironclad_skin") == true)) return;
             string? current = node!.Visuals.SpineAnimation.GetCurrentAnimationName();
-            if (current is "die" or "hurt" or "cast") return;
+            if (current is "die" or "hurt" or "cast" or "n1_hurt" or "n1_cast") return;
             // Use the retained game animator so completion returns to the proper
             // normal/low-health idle. Explicit card animations can still override.
             node.SetAnimationTrigger("Cast");

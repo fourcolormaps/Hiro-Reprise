@@ -3,4 +3,4 @@
 *.gd -text diff whitespace=cr-at-eol,-blank-at-eof
 *.gdshader -text diff
 *.tscn -text diff
-*.json -text diff
+*.json -text diff whitespace=cr-at-eol

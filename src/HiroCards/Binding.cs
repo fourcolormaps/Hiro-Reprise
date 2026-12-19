@@ -6,12 +6,22 @@ namespace HiroCards;
 [HarmonyPatch(typeof(NCard),"Reload")]
 internal static class OnReload
 {
+    // Skin Changer snapshots the native layout on Reload, including upgrade
+    // previews. Remove our previous face before that snapshot is taken.
+    [HarmonyPriority(Priority.First + 1)]
+    static void Prefix(NCard __instance)
+    {
+        Catalog.Forget(__instance);
+    }
+
+    [HarmonyAfter("Gurio.SkinChanger")]
     [HarmonyPriority(Priority.Last)]
     static void Postfix(NCard __instance)=>Catalog.Refresh(__instance);
 }
 [HarmonyPatch(typeof(NCard),nameof(NCard.UpdateVisuals))]
 internal static class OnUpdate
 {
+    [HarmonyAfter("Gurio.SkinChanger")]
     [HarmonyPriority(Priority.Last)]
     static void Postfix(NCard __instance)=>Catalog.Refresh(__instance);
 }
@@ -23,12 +33,12 @@ internal static class OnInspect
 [HarmonyPatch(typeof(NCard),nameof(NCard.OnFreedToPool))]
 internal static class BeforeRecycle
 {
-    static void Prefix(NCard __instance)=>Catalog.Release(__instance);
+    static void Prefix(NCard __instance)=>Catalog.Recycle(__instance);
 }
 [HarmonyPatch(typeof(NCard),nameof(NCard.OnReturnedFromPool))]
 internal static class BeforeReuse
 {
-    static void Prefix(NCard __instance)=>Catalog.Release(__instance);
+    static void Prefix(NCard __instance)=>Catalog.Recycle(__instance);
 }
 
 internal static class Gilt
@@ -78,4 +88,16 @@ void fragment(){
     COLOR=vec4(col,a)*tint;
 }
 """ };
+}
+
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.NInspectCardScreen),"UpdateCardDisplay")]
+internal static class OnInspectComplete
+{
+    [HarmonyAfter("Gurio.SkinChanger")]
+    [HarmonyPriority(Priority.Last)]
+    static void Postfix(MegaCrit.Sts2.Core.Nodes.Screens.NInspectCardScreen __instance)
+    {
+        if(SkinFollow.Linked&&SkinFollow.HiroSelected&&Catalog.Style!="Classic")
+            Catalog.FinishInspect(__instance.GetNodeOrNull<NCard>("Card"));
+    }
 }

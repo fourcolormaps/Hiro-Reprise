@@ -1,0 +1,108 @@
+using Godot;
+
+namespace HiroCards;
+
+// Artwork approved in the 250 x 190 portrait window. Values are X/Y scale
+// followed by X/Y offset in the card's original coordinate system.
+// The two original Ancient frames retain their separate full-height windows.
+internal static class PortraitLayout
+{
+    private static readonly Dictionary<string, Vector4> Fits = new(StringComparer.Ordinal)
+    {
+        ["STRIKE_IRONCLAD"] = new(0.955f, 0.923f, 5.625f, 0.25f),
+        ["DEFEND_IRONCLAD"] = new(0.972f, 0.936f, 3.5f, 6f),
+        ["BASH"] = new(1f, 1f, 0f, 0f),
+        ["ANGER"] = new(1f, 1f, 0f, 0f),
+        ["BODY_SLAM"] = new(0.957f, 0.924f, 5.3f, 1.5f),
+        ["BREAKTHROUGH"] = new(0.96f, 0.94f, 5f, 5.9f),
+        ["CINDER"] = new(0.959f, 0.941f, 5f, 6.7f),
+        ["HEADBUTT"] = new(0.96f, 0.935f, 5f, 6.5f),
+        ["IRON_WAVE"] = new(0.957f, 0.946f, 5.3f, 6.7f),
+        ["MOLTEN_FIST"] = new(0.962f, 0.93f, 4.75f, 2.6f),
+        ["PERFECTED_STRIKE"] = new(0.96f, 0.939f, 5f, 5.4f),
+        ["POMMEL_STRIKE"] = new(0.96f, 0.94f, 5f, 5f),
+        ["SETUP_STRIKE"] = new(0.965f, 0.949f, 4.3f, 5f),
+        ["SWORD_BOOMERANG"] = new(0.957f, 0.95f, 5.3f, 6.65f),
+        ["THUNDERCLAP"] = new(1f, 1f, 0f, 0f),
+        ["TWIN_STRIKE"] = new(0.96f, 0.943f, 5f, 6.1f),
+        ["ARMAMENTS"] = new(0.957f, 0.95f, 5.5f, 4.75f),
+        ["BLOOD_WALL"] = new(1f, 1f, 0f, 0f),
+        ["HAVOC"] = new(0.959f, 0.938f, 5f, 3.5f),
+        ["SHRUG_IT_OFF"] = new(0.96f, 0.935f, 5f, 6f),
+        ["TAUNT"] = new(0.96f, 0.935f, 5f, 6f),
+        ["TREMBLE"] = new(1f, 1f, 0f, 0f),
+        ["TRUE_GRIT"] = new(0.96f, 0.935f, 5f, 5.5f),
+        ["ASHEN_STRIKE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["BLUDGEON"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["BULLY"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["DISMANTLE"] = new(0.958f, 0.942f, 5.25f, 6.2f),
+        ["FIGHT_ME"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["HEMOKINESIS"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["HOWL_FROM_BEYOND"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["OUTRAGE"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["PILLAGE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["RAMPAGE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["SPITE"] = new(0.957f, 0.93f, 5.35f, 4.75f),
+        ["STOMP"] = new(0.957f, 0.924f, 5.3f, 1.5f),
+        ["UNRELENTING"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["UPPERCUT"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["WHIRLWIND"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["CRUELTY"] = new(0.957f, 0.938f, 5.3f, 5.5f),
+        ["FEEL_NO_PAIN"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["INFERNO"] = new(0.957f, 0.938f, 5.3f, 5.5f),
+        ["INFLAME"] = new(0.957f, 0.938f, 5.3f, 5.5f),
+        ["JUGGLING"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["RUPTURE"] = new(0.957f, 0.938f, 5.3f, 5.5f),
+        ["STAMPEDE"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["STONE_ARMOR"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["VICIOUS"] = new(0.958f, 0.945f, 5.25f, 6.5f),
+        ["BATTLE_TRANCE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["BLAZE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["BLOODLETTING"] = new(0.957f, 0.937f, 5.3f, 6.7f),
+        ["BURNING_PACT"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["COLOSSUS"] = new(0.957f, 0.925f, 5.3f, 5.2f),
+        ["DEMONIC_SHIELD"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["DRUM_OF_BATTLE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["EVIL_EYE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["EXPECT_A_FIGHT"] = new(0.96f, 0.939f, 5f, 6.6f),
+        ["FLAME_BARRIER"] = new(0.957f, 0.93f, 5.3f, 2f),
+        ["FORGOTTEN_RITUAL"] = new(0.958f, 0.939f, 5.3f, 6.2f),
+        ["INFERNAL_BLADE"] = new(0.957f, 0.929f, 5.35f, 6.55f),
+        ["RAGE"] = new(0.96f, 0.94f, 5f, 5.5f),
+        ["SECOND_WIND"] = new(0.958f, 0.939f, 5.25f, 6.6f),
+        ["CONFLAGRATION"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["FEED"] = new(0.97f, 0.957f, 3.75f, 2.8f),
+        ["FIEND_FIRE"] = new(0.97f, 0.958f, 3.75f, 1.2f),
+        ["MANGLE"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["MIDNIGHT"] = new(1f, 0.987f, 0f, 0.7f),
+        ["PACTS_END"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["TEAR_ASUNDER"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["THRASH"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["AGGRESSION"] = new(1f, 0.986f, 0f, 2.66f),
+        ["BARRICADE"] = new(1f, 0.986f, 0f, 2.66f),
+        ["CRIMSON_MANTLE"] = new(1f, 0.986f, 0f, 2.66f),
+        ["DARK_EMBRACE"] = new(1f, 0.986f, 0f, 2.66f),
+        ["DEMON_FORM"] = new(1f, 0.986f, 0f, 2.66f),
+        ["HELLRAISER"] = new(1f, 0.996f, 0f, 0.76f),
+        ["JUGGERNAUT"] = new(1f, 0.986f, 0f, 2.66f),
+        ["PYRE"] = new(1f, 1f, 0f, 0f),
+        ["TANK"] = new(1f, 0.986f, 0f, 2.66f),
+        ["UNMOVABLE"] = new(1f, 0.986f, 0f, 2.66f),
+        ["BRAND"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["CASCADE"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["DOMINATE"] = new(0.97f, 0.957f, 3.75f, 2.5f),
+        ["IMPERVIOUS"] = new(0.97f, 0.957f, 3.75f, 3.6f),
+        ["NOT_YET"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["OFFERING"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["ONE_TWO_PUNCH"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+        ["PRIMAL_FORCE"] = new(0.985f, 0.972f, 1.875f, 1.25f),
+        ["STOKE"] = new(0.974f, 0.9615f, 3.25f, 3.5f),
+    };
+
+    internal static bool IsAncient(string id) => id is "BREAK" or "CORRUPTION";
+    internal static int Count => Fits.Count+2;
+    internal static bool TryGet(string id, out Vector4 fit){
+        if(IsAncient(id)){fit=new Vector4(1,1,0,0);return true;}
+        return Fits.TryGetValue(id,out fit);
+    }
+}

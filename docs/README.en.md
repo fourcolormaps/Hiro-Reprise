@@ -6,12 +6,18 @@ Hiro Nikaido and Ema Sakuraba accompany the Ironclad through three acts of *Slay
 
 This free, unofficial fan project contains story hints for *Magical Girl Witch Trials*. Some artwork was made with generative AI.
 
+## Version 2.0.0
+
+This is the **source release**. Steam Workshop updates separately. Check both module versions in the game before using the full rebuild instructions. [Changelog](CHANGELOG.md)
+
 ## Play
 
 Subscribe on Steam, wait for the download, enable the modules you want and restart when prompted. Select the Ironclad. No additional mod is required.
 
-- **HiroIronclad 1.0.0** adds 44 card-specific actions, character and campfire scenes, boss sequences, nine relic visuals, and three arrangements of the theme.
-- **HiroCards 1.1.1** replaces 90 card illustrations and uses six frame designs. Enable both modules for four optional duo variants.
+- **HiroIronclad 2.0.0** provides three combat forms, dedicated moves for 48 cards and visual effects for all 90 Ironclad cards. It also includes merchant and campfire scenes, relic visuals and music controls.
+- **HiroCards 2.0.0** supports full art, custom illustrations in the original frames and the game's own art. With both modules enabled, open 希罗演出设置 → 卡面选择 → 简洁版 · 原框 for the original frames. Four duo illustrations can be toggled individually in full-art mode.
+
+Try a preset in 希罗演出设置, then tune individual options. To keep the moves while reducing effects, use 出牌特效. Turning off 卡牌动作总开关 keeps the basic moves. Settings save automatically.
 
 Both modules work separately. Avoid duplicate manual and Workshop installations. Custom menus are in Chinese. Open **演出册** for the gallery and music, or **希罗演出设置** for visual and audio settings. The local baseline is Windows x64 with game version 0.115.0. Cross-device multiplayer remains unverified.
 
@@ -31,14 +37,14 @@ $data = Join-Path $apps 'common\Slay the Spire 2\data_sts2_windows_x86_64'
 ./build.ps1 -GameDataDir $data
 ```
 
-For a complete local build, supply the corresponding Workshop files. The tool reads the pinned mod resources locally and rebuilds both DLLs and the mod PCK. It writes to a new directory under `artifacts`, leaving the installation untouched.
+For a complete local build, supply the 2.0.0 Workshop files. Earlier assets will fail input validation. The tool reads the pinned mod resources locally and rebuilds both DLLs and the mod PCK. It writes to a new directory under `artifacts`, leaving the installation untouched.
 
 ```powershell
 $content = Join-Path $apps 'workshop\content\2868840\3856561993'
 ./build.ps1 -GameDataDir $data -ContentDir $content -VerifyRelease
 ```
 
-The release baseline uses SDK 9.0.316. Remove `-VerifyRelease` when testing code changes. Supplying a different Workshop version can still fail the input checks. See the [full build guide](BUILD.md) and [SHA-256 reference](../reference/workshop.sha256).
+The 2.0.0 build was verified against 254 files with SDK 9.0.316. Remove `-VerifyRelease` when testing code changes. Supplying a different Workshop version can still fail the input checks. See the [full build guide](BUILD.md) and [SHA-256 reference](../reference/workshop.sha256).
 
 ## Credits and license
 

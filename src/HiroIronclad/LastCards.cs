@@ -22,7 +22,7 @@ internal sealed partial class PowerVisualContext
         _embers=null;
     }
     internal void BurnCard(CardModel card){
-        if(_fiendPlay==null||!_fuel.Remove(card)||_creature.IsDead||!IsLive||_won)return;
+        if(!Plan.AttackLight||_fiendPlay==null||!_fuel.Remove(card)||_creature.IsDead||!IsLive||_won)return;
         if(!Showable(_embers)){
             HideMoment("rp_fuel");
             _embers=ShowMoment("rp_fuel",false,_fuel.Count+1);

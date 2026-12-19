@@ -9,7 +9,40 @@ namespace HiroIronclad;
 
 internal static class SocialVisualAssets
 {
-    internal static Resource? Data;
+    private static Resource? _fireside;
+    private static string _runtime="";
+    private static bool _attempted;
+    internal static Resource? Market {get;private set;}
+    internal static Resource? Data
+    {
+        get{
+            if(!_attempted){
+                _attempted=true;
+                try{
+                    _fireside=ModEntry.LoadConvertedRuntime(Path.Combine(_runtime,"social"),"HiroSocial",
+                        ["overgrowth_loop","hive_loop","glory_loop","relaxed_loop","_tracks/light_off","_tracks/light_on"]);
+                }catch(Exception ex){GD.PushWarning("[HiroIronclad] Camp and fallback look unavailable. "+ex.Message);}
+            }
+            return _fireside;
+        }
+    }
+    internal static bool CanShare(string runtime)
+    {
+        try{
+            foreach(var (file,digest) in ShopSeal.Mapping){
+                using var input=File.OpenRead(Path.Combine(runtime,file));
+                if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input))!=digest)throw new InvalidDataException(file);
+            }
+            return true;
+        }catch(Exception ex){GD.PushWarning("[HiroIronclad] Merchant add-on unavailable, using previous shop pose. "+ex.Message);return false;}
+    }
+    internal static void TryLoadMarket(string runtime,Resource atlas)
+    {
+        try{
+            Market=ModEntry.LoadBoundSkeleton(Path.Combine(runtime,"Market.skel").Replace('\\','/'),atlas,
+                ["relaxed_loop","window_loop","_tracks/light_off","_tracks/light_on"]);
+        }catch(Exception ex){GD.PushWarning("[HiroIronclad] Merchant animation unavailable. "+ex.Message);}
+    }
     internal const string SeatTexturePath = "res://images/rooms/rest_sites/overgrowth/overgrowth_rest_site_l_log.png";
     private static Texture2D? _seatTexture;
     internal static Texture2D? SeatTexture
@@ -21,21 +54,11 @@ internal static class SocialVisualAssets
             return _seatTexture;
         }
     }
-    internal static void Initialize(string modDirectory)
+    internal static void Initialize(string runtime,bool shared)
     {
-        // A missing optional scene asset must not disable the accepted battle rig.
-        try
-        {
-            Data = ModEntry.LoadConvertedRuntime(Path.Combine(modDirectory, "runtime", "social"), "HiroSocial",
-                ["overgrowth_loop", "hive_loop", "glory_loop", "relaxed_loop", "_tracks/light_off", "_tracks/light_on"]);
-            _ = SeatTexture ?? throw new FileNotFoundException("Missing native campfire log texture.");
-            GD.Print("[HiroIronclad] Campfire and shop scene resources loaded (Spine 4.2.43).");
-        }
-        catch (Exception error)
-        {
-            Data = null;
-            GD.PushWarning("[HiroIronclad] Social scenes retained original appearance: " + error.Message);
-        }
+        _runtime=runtime;
+        if(!shared)Market=null;
+        if(Market!=null)GD.Print("[HiroIronclad] Merchant 03B ready, shared battle atlas.");
     }
 
     internal static void AddRestSeat(NRestSiteCharacter character)
@@ -52,12 +75,19 @@ internal static class SocialVisualAssets
 
     internal static bool Replace(Node2D? sprite, bool rest)
     {
-        if (Data == null || sprite?.GetClass() != "SpineSprite" || sprite.HasMeta("hiro_social_skin")) return false;
-        sprite.Set("skeleton_data_res", Data);
+        if (sprite?.GetClass() != "SpineSprite" || sprite.HasMeta("hiro_social_skin")) return false;
+        var shop=!rest&&Market!=null;
+        var chosen=shop?Market:Data;
+        if(chosen==null || (rest&&SeatTexture==null))return false;
+        sprite.Set("skeleton_data_res",chosen);
+        if(shop){
+            sprite.TextureFilter=CanvasItem.TextureFilterEnum.LinearWithMipmaps;
+            sprite.SetMeta("hiro_merchant",true);
+        }
         // Rest-site origin is the seat centre, while the new rig origin is the floor.
         // Shop origin is already the floor; the requested shop direction is right.
         sprite.Position = rest ? new Vector2(30, 300) : Vector2.Zero;
-        sprite.Scale = rest ? new Vector2(.50f, .50f) : new Vector2(.49f, .49f);
+        sprite.Scale = rest ? new Vector2(.50f, .50f) : Vector2.One*(shop?.374f:.49f);
         sprite.SetMeta("hiro_social_skin", true);
         GD.Print("[HiroIronclad] " + (rest ? "Campfire" : "Shop") + " Ironclad replaced by Hiro; native scene controller retained.");
         return true;

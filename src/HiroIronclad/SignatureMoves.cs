@@ -2,6 +2,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
@@ -14,19 +15,23 @@ namespace HiroIronclad;
 
 internal static class SignatureMoves
 {
-    internal static readonly string[] Phases = ["strike","pommel","anger","headbutt","bash","break","unrelenting","thunder",
+    internal static readonly string[] Phases = ["ash","howl","strike","pommel","anger","headbutt","bash","break","unrelenting","thunder",
         "challenge","challenge_rise","thrash","thrash_fall","tear","tear_up","tear_down",
         "conflagration","conflagration_press","conflagration_lift","pair","pair_return","slam","fiend","fiend_return"];
     internal static readonly string[] Clips =
-        (from m in new[]{"hiro_", "hiro_strength_", "hiro_witch_"} from n in Phases select m+n).ToArray();
+        (from m in new[]{"hiro_", "hiro_strength_", "hiro_witch_"} from n in Phases select m+n).Concat(from m in new[]{"hiro_","hiro_strength_","hiro_witch_"}
+            from n in new[]{"n1_instant_pair","thrash_rise","fiend_ignite"} select m+n).ToArray();
     internal static string? Resolve(CardModel source) => source switch
     {
+        AshenStrike => "ash", HowlFromBeyond => "howl",
         Bash => "bash", PommelStrike => "pommel", StrikeIronclad => "strike", Thunderclap => "thunder",
-        TwinStrike when Duet.Settings.EnablePairStrike => "pair",
-        BodySlam when Duet.Settings.EnableBodySlam => "slam",
-        FiendFire when Duet.Settings.EnableFiendFire => "fiend",
+        TwinStrike => "pair",
+        BodySlam => "slam",
+        FiendFire => "fiend",
         FightMe => "challenge", TearAsunder => "tear", Conflagration => "conflagration", Break => "break",
-        Thrash => "thrash", Unrelenting => "unrelenting", Headbutt => "headbutt", Anger => "anger", _ => null
+        Thrash => "thrash", Unrelenting => "unrelenting", Headbutt => "headbutt", Anger => "anger",
+        Bludgeon or Cinder or Mangle or Midnight or PactsEnd or PerfectedStrike or Stomp or Uppercut or GiantRock => "weighty",
+        _ when source.Type==CardType.Attack => "swift", _ => null
     };
     internal static string Phase(string name, int beat) => beat <= 0 ? name : name switch
     {
@@ -39,7 +44,10 @@ internal static class SignatureMoves
     };
     internal static float Rate => SaveManager.Instance.PrefsSave.FastMode switch
         { FastModeType.Fast => 2f, FastModeType.Instant => 2.5f, _ => 1f };
+    internal static bool Template(string phase)=>phase is "swift" or "weighty";
+    internal static bool BodyOnly(string phase)=>Template(phase)||phase is "ash" or "howl";
     internal static string Clip(string phase, HiroVisualState mode) =>
+        Template(phase) ? AsterNames.Prefix(mode)+(phase=="weighty"?"attack_heavy":"attack") :
         (mode is HiroVisualState.WitchForm or HiroVisualState.WitchTransformation ? "hiro_witch_" :
          mode == HiroVisualState.Strengthened ? "hiro_strength_" : "hiro_")+phase;
 }
@@ -53,28 +61,37 @@ internal static class SignatureCommand
     private sealed class Attached { }
     private static readonly ConditionalWeakTable<AttackCommand, Attached> Wired = new();
     private static void Prefix(AttackCommand __instance, bool ____shouldPlayAnimation,
-        string? ____attackerAnimName, Creature? ____visualAttacker)
+        string? ____attackerAnimName, Creature? ____visualAttacker, float ____attackerAnimDelay)
     {
         try
         {
             if (!PowerVisualSystem.Settings.EnableSignatureMoves || !____shouldPlayAnimation ||
-                ____attackerAnimName is not ("Attack" or "heavyAttack") ||
+                ____attackerAnimName is not ("Attack" or "heavyAttack" or "Cast") ||
+                (____attackerAnimName=="Cast" && __instance.ModelSource is not HowlFromBeyond) ||
                 __instance.ModelSource is not CardModel card || __instance.Attacker is not Creature who ||
                 (____visualAttacker != null && ____visualAttacker != who) ||
                 who.Player?.Character is not Ironclad || who.IsDead ||
                 !PowerVisualSystem.Creatures.TryGetValue(who, out var visual) ||
                 SignatureMoves.Resolve(card) is not string art || !Wired.TryAdd(__instance, new())) return;
-            var cast = new SignatureCast(__instance,visual,art,____attackerAnimName, __instance.CardPlay?.IsFirstInSeries ?? true);
-            __instance.WithAttackerFx(cast.StartBeat).WithHitVfxNode(cast.OnTarget);
+            if(art=="swift"&&____attackerAnimName=="heavyAttack")art="weighty";
+            var cast = new SignatureCast(__instance,visual,card,art,____attackerAnimName, ____attackerAnimDelay, __instance.CardPlay?.IsFirstInSeries ?? true);
+            __instance.WithAttackerFx(cast.StartBeat);
+            if(Duet.Settings.AttackLight&&SignatureEffects.Available&&(!SignatureMoves.BodyOnly(art)||LightBook.Treatment(card.Id.Entry)==2))
+                __instance.WithHitVfxNode(cast.OnTarget);
         }
         catch(Exception e){ SignatureEffects.Warn(e); }
     }
 }
 
-internal sealed class SignatureCast(AttackCommand command,PowerVisualContext visual,string art,string trigger,bool firstPlay)
+internal sealed class SignatureCast(AttackCommand command,PowerVisualContext visual,CardModel card,string art,string trigger,float delay,bool firstPlay)
 {
-    private int _beat=-1;
-    private string _phase="";
+    private int _beat=-1,_amount,_ordinal;
+    private string _skin="default";
+    private Dictionary<Creature,int>? _arrivals;
+    private bool Painted => !SignatureMoves.BodyOnly(art)||LightBook.Treatment(card.Id.Entry)==2;
+    private ulong _firstTick;
+    private AsterBurst? _burst;
+    private string _phase="",_inkPhase="";
     private bool _active;
     private float _speed;
     internal Node2D? StartBeat()
@@ -82,12 +99,44 @@ internal sealed class SignatureCast(AttackCommand command,PowerVisualContext vis
         _active=false;
         try
         {
-            _phase=SignatureMoves.Phase(art,++_beat);
+            SignatureEffects.CommandStarted(card);
             _speed=SignatureMoves.Rate;
-            _active=visual.Prepare(_phase,trigger,_speed);
+            if(++_beat==0){
+                _firstTick=Engine.GetProcessFrames();
+                // A single strike can itself be replayed, or arrive while
+                // a previous multi-hit card is still travelling. Give all
+                // 39 authored attacks the same local instant-mode path.
+                if(_speed>2 && LightBook.Treatment(card.Id.Entry)!=0)
+                    _burst=visual.StartSeries(card,_firstTick);
+            }
+            var series=_speed>2&&_firstTick==Engine.GetProcessFrames()?_burst:null;
+            _ordinal=series==null?_beat:series.Count++;
+            _phase=SignatureMoves.Phase(art,_ordinal);
+            if(_ordinal>0&&(_ordinal&1)==0&&art is "thrash" or "fiend")
+                _phase=art=="thrash"?"thrash_rise":"fiend_ignite";
+            _inkPhase=_phase;
+            if(_ordinal>0&&series!=null){
+                // The first two Twin Strike contacts already share a clip.
+                // Each further arrival, including a replay, needs another cue.
+                if(art!="pair"||_ordinal>=2)
+                    series.Tail.Enqueue(SignatureMoves.Clip(_phase,visual.Mode));
+                _phase=art=="pair"?"pair_return":art;
+            }
+            _active=visual.Prepare(_phase,trigger,_speed,delay,series);
+            if(!Painted||!Duet.Settings.AttackLight||!SignatureEffects.Available)return null;
             if(_active&&art=="fiend")visual.LightPyre(_beat);
-            if(!_active || _speed>2 || !PowerVisualSystem.Settings.EnableCardEffects)return null;
-            return SignatureEffects.Launch(visual,art,_phase,_beat,_speed,firstPlay);
+            if(!_active||!PowerVisualSystem.Settings.AttackLight)return null;
+            var aim=command.SingleTarget??command.CardPlay?.Target;
+            _skin=SignatureEffects.Skin(visual);
+            // An autoplay can be a return from Exhaust or another card's
+            // instruction. Mark the automatic echo, never infer a pile move.
+            _amount=card is HowlFromBeyond&&command.CardPlay?.IsAutoPlay==true
+                ?1:SignatureEffects.Measure(card,aim,visual);
+            if(_speed>2)return null;
+            var launch=SignatureEffects.LitAttack(visual,card,art,_phase,_beat,_speed,firstPlay,aim,false,delay,_amount,_skin);
+            if(launch!=null && _beat==0 && card is Whirlwind)
+                Duet.Try("crosswind",()=>SignatureEffects.SettleWind(command.CardPlay));
+            return launch;
         }
         catch(Exception e){ SignatureEffects.Warn(e);return null; }
     }
@@ -95,12 +144,35 @@ internal sealed class SignatureCast(AttackCommand command,PowerVisualContext vis
     {
         try
         {
-            if(!_active || !PowerVisualSystem.Settings.EnableCardEffects || (_speed>2 && _beat>0))return null;
-            var impact=SignatureEffects.Impact(visual,target,art,_phase,_beat,_speed);
+            if(!_active || !PowerVisualSystem.Settings.AttackLight)return null;
+            var series=_speed>2&&_firstTick==Engine.GetProcessFrames()?_burst:null;
+            // Random and repeat attacks may call the attacker once for
+            // several impacts. Number each victim independently within this play.
+            _arrivals??=[];
+            _arrivals.TryGetValue(target,out int seen);_arrivals[target]=seen+1;
+            int hitIndex=Math.Max(seen,_ordinal);
+            var impact=SignatureEffects.LitAttack(visual,card,art,_inkPhase,hitIndex,_speed,false,target,true,delay,_amount,_skin,series);
             // Only replace a stock flash after the bespoke node is instantiated.
             // This call site precedes construction of DamageTargetData in v0.115.
-            if(impact!=null && command.HitVfx is "vfx/vfx_attack_slash" or "vfx/vfx_attack_blunt" or "vfx/vfx_heavy_blunt" or "vfx/vfx_thrash")
+            bool matched=(card,command.HitVfx) switch {
+                (Feed,"vfx/vfx_bite") or (MoltenFist,"vfx/vfx_molten_fist") or
+                (IronWave,"vfx/vfx_flying_slash") or (Whirlwind,"vfx/vfx_giant_horizontal_slash") or
+                (Hemokinesis,"vfx/vfx_bloody_impact")=>true,_=>false
+            };
+            if(impact!=null && (matched || command.HitVfx is "vfx/vfx_attack_slash" or "vfx/vfx_attack_blunt" or "vfx/vfx_heavy_blunt" or "vfx/vfx_thrash"))
                 command.WithHitFx(null,command.HitSfx,command.TmpHitSfx);
+            if(impact!=null){
+                if(series!=null){
+                    Duet.Try("join spark",()=>PowerVisualContext.MarkSpark(target,impact,hitIndex));
+                    if(card is Whirlwind&&_beat==0)
+                        Duet.Try("wind edge",()=>SignatureEffects.SettleWind(command.CardPlay));
+                }
+                if(card is Feed)ConfirmLight.Mark(command,target,impact);
+                if(series!=null&&card is FightMe)visual.MarkChallenge(command.CardPlay);
+                if(card is PerfectedStrike)Duet.Try("great slash contrast",()=>PowerVisualContext.TemperGreatSlash(target));
+                else if(card is Cinder)Duet.Try("coal contrast",()=>PowerVisualContext.TemperCinder(target));
+                else if(card is FiendFire)Duet.Try("pyre beat",()=>PowerVisualContext.MarkPyre(impact,target,series==null?0:hitIndex));
+            }
             return impact;
         }
         catch(Exception e){ SignatureEffects.Warn(e);return null; }
@@ -114,12 +186,14 @@ internal sealed partial class PowerVisualContext
     private ulong _pendingFrame;
     private float _rate=1;
     internal bool IsLive => !_disposed && !_stopped && Alive() && !_creature.IsDead && Sprite.IsInsideTree();
-    internal bool Prepare(string phase,string trigger,float rate)
+    internal bool Prepare(string phase,string trigger,float rate,float delay=.15f,AsterBurst? burst=null)
     {
         _pending=null;
         if(!IsLive)return false;
-        string name=SignatureMoves.Clip(phase,Mode);
-        if(!_controller.HasAnimation(name)||!_animator.HasTrigger(name))return false;
+        _attackDelay=delay;
+        string name=N1Choose(SignatureMoves.Clip(phase,Mode),rate,burst);
+        bool template=AsterCuts.Blows.TryGetValue(name,out var choice)&&choice.Key is "swift" or "weighty";
+        if(!_controller.HasAnimation(name)||(!template&&!_animator.HasTrigger(name)))return false;
         _pending=name;_source=trigger;_pendingFrame=Engine.GetProcessFrames();_rate=rate;
         return true;
     }
@@ -159,7 +233,7 @@ internal static class Invocation
     {
         __state=InSignature;InSignature=false;
         try {
-            InSignature=SignatureEffects.Available && PowerVisualSystem.Settings.EnableCardEffects
+            InSignature=SignatureEffects.Available && PowerVisualSystem.Settings.AttackLight
                 && PowerVisualSystem.Settings.EnableSignatureMoves && __instance.Owner?.Character is Ironclad
                 && PowerVisualSystem.Creatures.TryGetValue(__instance.Owner.Creature,out var actor) && actor.IsLive;
         } catch(Exception e){SignatureEffects.Warn(e);}
@@ -169,10 +243,26 @@ internal static class Invocation
 [HarmonyPatch(typeof(NGroundFireVfx),nameof(NGroundFireVfx.Create))]
 internal static class InvocationColor
 {
-    private static void Postfix(NGroundFireVfx? __result)
+    private sealed class Ignite {internal ulong Frame;internal int Count;}
+    private static readonly ConditionalWeakTable<Creature,Ignite> Plumes=new();
+    private static void Postfix(Creature __0,NGroundFireVfx? __result)
     {
         if(!Invocation.InSignature || __result==null)return;
-        try{__result.Modulate=new Color(.76f,.09f,.21f,.29f);}
+        try{
+            float light=.29f;
+            if(SignatureMoves.Rate>2&&__0!=null&&__0.IsEnemy){
+                // One Two Punch can run two complete casts on the same
+                // screen frame. Limit the broad background layer per
+                // target, not the individual ring on each real impact.
+                ulong frame=Engine.GetProcessFrames();
+                var seen=Plumes.GetValue(__0,static _=>new Ignite());
+                if(seen.Frame!=frame){seen.Frame=frame;seen.Count=0;}
+                float rank=++seen.Count;
+                light=rank==1?.24f:.068f/(rank*rank);
+                __result.SetMeta("hiro_ignition",true);
+            }
+            __result.Modulate=new Color(.76f,.09f,.21f,light);
+        }
         catch(Exception e){ SignatureEffects.Warn(e); }
     }
 }

@@ -31,14 +31,14 @@ internal static class PowerMoves
         [typeof(Juggling)]=new("power_juggle",true,0.250f,0.890f),
     };
     internal static readonly string[] Clips=(from form in new[]{"hiro_","hiro_strength_","hiro_witch_"}
-        from beat in Map.Values select form+beat.Phase).ToArray();
+        from phase in Map.Values.Select(b=>b.Phase).Append("power_plain") select form+phase).ToArray();
     internal static bool IsPower(string clip)=>clip.Contains("_power_",StringComparison.Ordinal);
     internal static bool Enabled=>PowerVisualSystem.Settings.EnableSignatureMoves && PowerVisualSystem.Settings.EnablePowerMoves;
-    internal static bool Effects=>Enabled && PowerVisualSystem.Settings.EnableCardEffects && SignatureEffects.HasPowers;
+    internal static bool Effects=>Enabled && PowerVisualSystem.Settings.PowerLight && SignatureEffects.HasPowers;
     internal static bool Respond=>Effects && PowerVisualSystem.Settings.EnablePowerResponses;
 }
 
-// Inflame and Pyre play a generic PowerUp while being enqueued, sometimes long
+// Inflame, Pyre and Hellraiser play a generic PowerUp while being enqueued, sometimes long
 // before the card actually resolves. Scope exclusion to the same actor and the
 // synchronous part of the enqueue callback. Neither the Task nor SFX are changed.
 [HarmonyPatch]
@@ -49,6 +49,7 @@ internal static class PowerEnqueue
     {
         yield return AccessTools.DeclaredMethod(typeof(Inflame),nameof(Inflame.OnEnqueuePlayVfx));
         yield return AccessTools.DeclaredMethod(typeof(Pyre),nameof(Pyre.OnEnqueuePlayVfx));
+        yield return AccessTools.DeclaredMethod(typeof(Hellraiser),nameof(Hellraiser.OnEnqueuePlayVfx));
     }
     private static void Prefix(CardModel __instance,out PowerVisualContext? __state)
     {
@@ -57,7 +58,7 @@ internal static class PowerEnqueue
         {
             if(PowerMoves.Enabled && __instance.Owner?.Creature is Creature who &&
                PowerVisualSystem.Creatures.TryGetValue(who,out var context) && context.IsLive &&
-               PowerMoves.Map.TryGetValue(__instance.GetType(),out var beat) && context.CanStart(beat))
+               SkillMoves.Chosen(__instance,out var beat) && context.CanStart(beat))
                 Early=context;
         }
         catch(Exception e){SignatureEffects.Warn(e);}
@@ -90,7 +91,7 @@ internal sealed partial class PowerVisualContext
         {
             Inflame=>power is StrengthPower,
             StoneArmor=>power is PlatingPower,
-            _=>card.Type==CardType.Power && PowerMoves.Map.ContainsKey(card.GetType()) &&
+            _=>card.Type==CardType.Power && LightBook.Treatment(card.Id.Entry)>0 &&
                power.GetType().Name==card.GetType().Name+"Power"
         };
     }
@@ -112,8 +113,15 @@ internal static class PowerIconClarity
     {
         try
         {
-            if(__result==null || !PowerMoves.Effects ||
-               !PowerVisualSystem.Creatures.TryGetValue(power.Owner,out var context))return;
+            if(__result==null)return;
+            if(power is StrengthPower&&power.Applier is { } caster&&caster!=power.Owner&&
+               PowerVisualSystem.Creatures.TryGetValue(caster,out var donor)&&donor.HasSkillIcon(power)){
+                Soften(__result);
+                return;
+            }
+            if(!PowerVisualSystem.Creatures.TryGetValue(power.Owner,out var context))return;
+            if(context.HasSkillIcon(power)){Soften(__result);return;}
+            if(!PowerMoves.Effects)return;
             if(power is TankPower && Duet.Script!=null && Duet.Settings.EnableEmaEffects){
                 __result.Ready+=()=>{if(context.HasShelter)Soften(__result);};
                 return;
@@ -142,7 +150,12 @@ internal static class PowerFlashClarity
     {
         try
         {
-            if(__result==null || PowerVisualContext.For(power.Owner) is not { } actor)return;
+            if(__result==null)return;
+            if(power is ThornsPower){
+                PowerVisualContext.ReflectedIcon(power.Owner,__result);
+                return;
+            }
+            if(PowerVisualContext.For(power.Owner) is not { } actor)return;
             string? kind=power switch{
                 ViciousPower=>"vicious",JugglingPower=>"juggle",DemonFormPower=>"crown",
                 CrimsonMantlePower=>"mantle",PlatingPower=>"stone",_=>null};

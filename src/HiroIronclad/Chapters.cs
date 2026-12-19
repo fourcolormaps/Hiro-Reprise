@@ -9,9 +9,11 @@ internal static partial class Edition
     internal static WeakReference<NMainMenuBg>? TitleRoot;
     internal static WeakReference<NCharacterSelectScreen>? SelectRoot;
     internal static Control? Painting(Control parent,string kind,int position=-1){
-        if(Duet.Script==null)return null;
         string id="HiroChapter_"+kind;
-        if(parent.GetNodeOrNull<Control>(id) is {} done && !done.IsQueuedForDeletion())return done;
+        if(parent.GetNodeOrNull<Control>(id) is {} done && !done.IsQueuedForDeletion()){
+            if(done.HasNode("HiroWeather_"+kind)==Opt.EnableAmbientEffects)return done;
+            parent.RemoveChild(done);done.QueueFree();
+        }
         var image=Texture(kind);
         if(image==null)return null;
         var art=new TextureRect{Name=id,Texture=image,
@@ -19,7 +21,7 @@ internal static partial class Edition
             MouseFilter=Control.MouseFilterEnum.Ignore,
             ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode=TextureRect.StretchModeEnum.KeepAspectCovered};
-        var air=Duet.NewLayer("HiroWeather_"+kind);
+        var air=Opt.EnableAmbientEffects?Duet.NewLayer("HiroWeather_"+kind):null;
         try{
             parent.AddChild(art);
             if(position>=0&&position<parent.GetChildCount())parent.MoveChild(art,position);
@@ -28,6 +30,11 @@ internal static partial class Edition
             if(air!=null){
                 art.AddChild(air);
                 air.Call("chapter",kind,Opt.EffectTier);
+            }
+            else{
+                // Keep a static wallpaper for the lighter modes. The texture
+                // rect follows the parent size with no per-frame canvas.
+                art.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             }
             return art;
         }catch{

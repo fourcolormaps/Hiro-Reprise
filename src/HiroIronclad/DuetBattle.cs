@@ -14,6 +14,10 @@ namespace HiroIronclad;
 internal sealed partial class PowerVisualContext
 {
     private bool _arrived,_won;
+    private int _lastLoss;
+    private ulong _hurtStamp;
+    private bool HardBlow()=>_creature.GetHpPercentRemaining()<=.25||
+        (Engine.GetProcessFrames()-_hurtStamp<=4 && _lastLoss>=Math.Max(7,_creature.MaxHp*.1));
     private ulong? _healingFrame;
     internal bool TimeReversal;
     internal bool HealingVisible=>(_healingFrame==Engine.GetProcessFrames()&&_overlays.TryGetValue("restore",out var n)&&Showable(n))||
@@ -39,8 +43,11 @@ internal sealed partial class PowerVisualContext
             Add("arrival","DuetArrival",()=>Duet.Settings.EnablePrologue);
             Add("parry","DuetParry",()=>Duet.Settings.EnableGuardAndHurt);
             Add("break_guard","DuetBreak",()=>Duet.Settings.EnableGuardAndHurt);
-            Add("stagger","Hit",()=>Duet.Settings.EnableGuardAndHurt);
-            Add("mend","DuetMend",()=>Duet.Settings.EnableHealingBloom);
+            Add("guard_stagger","Hit",()=>Duet.Settings.EnableGuardAndHurt&&GuardStillRaised());
+            Add("stagger","Hit",()=>Duet.Settings.EnableGuardAndHurt&&HardBlow());
+            Add("mend_low","DuetMend",()=>Duet.Settings.EnableHealingBloom && _graph.DesiredIdle==PowerStateGraph.IdleName(form,.20));
+            Add("mend_critical","DuetMend",()=>Duet.Settings.EnableHealingBloom && _graph.DesiredIdle==PowerStateGraph.IdleName(form,.05));
+            Add("mend","DuetMend",()=>Duet.Settings.EnableHealingBloom && _graph.DesiredIdle==PowerStateGraph.IdleName(form,1));
             Add("win","DuetWin",()=>Duet.Settings.EnableCurtainCall);
         }
     }
@@ -65,7 +72,7 @@ internal sealed partial class PowerVisualContext
         if(name.EndsWith("quiet_loop"))return;
         var rate=Math.Min(SignatureMoves.Rate,2f);
         track.Call("set_time_scale",rate);
-        track.Call("set_mix_duration",(name.EndsWith("stagger")?.022f:name.EndsWith("win")?.09f:.052f)/rate);
+        track.Call("set_mix_duration",(AsterNames.Canonical(name)!.StartsWith("duet_mend")?.18f:name.EndsWith("stagger")?.022f:name.EndsWith("win")?.09f:.052f)/rate);
     }
     private void Enter(CombatState state)=>Duet.Try("arrival",()=>{
         if(_arrived||!IsActor()||!state.Creatures.Contains(_creature))return;
@@ -77,13 +84,29 @@ internal sealed partial class PowerVisualContext
     });
     internal void Conclude(CombatRoom room)=>Duet.Try("curtain",()=>{
         if(_won||!IsActor()||!room.CombatState.Players.Any(p=>p.Creature==_creature))return;
-        _won=true;
-        if(FinishReprise(room)||!Duet.Settings.EnableCurtainCall)return;
+        _won=true;RetireMotifs();
+        _curtain=(room.RoomType==RoomType.Boss,room.CombatState.Players.Count==1);
+        // Instant mode may announce victory inside the very last AttackCommand.
+        // Let the live blade reach that target before transitioning to the bow.
+        // No room, command or delayed gameplay callback is kept.
+        if(_burst is { } series && Current()==series.Expected && IsLive){
+            Sprite.GetTree().CreateTimer(.6+.27*Outstanding,false).Timeout+=FinishStroke;
+            ClosingTempo();
+            return;
+        }
+        FinishStroke();
+    });
+    private (bool Boss,bool Solo)? _curtain;
+    private void FinishStroke()=>Duet.Try("finish stroke",()=>{
+        if(_curtain is not { } end)return;
+        _curtain=null;
+        if(!_won||!IsActor())return;
+        ChangeBurst();
+        if(FinishReprise(end.Boss,end.Solo)||!Duet.Settings.EnableCurtainCall)return;
         _animator.SetTrigger("DuetWin");
-        bool solo=room.CombatState.Players.Count==1;
-        var stage=ShowMoment("win",true,room.RoomType==RoomType.Boss?2:1);
+        var stage=ShowMoment("win",true,end.Boss?2:1);
         ShowMoment("win_light");
-        if(solo&&stage!=null&&Duet.Partner!=null&&Duet.Settings.EnableEmaEffects){
+        if(end.Solo&&stage!=null&&Duet.Partner!=null&&Duet.Settings.EnableEmaEffects){
             var echo=Duet.Companion(stage,"together_loop",.136f,true,new Vector2(-164,1));
             stage.Call("reunion",echo);
         }
@@ -91,7 +114,7 @@ internal sealed partial class PowerVisualContext
     private bool Showable(Node2D? layer)=>layer!=null&&GodotObject.IsInstanceValid(layer)&&!layer.IsQueuedForDeletion()&&layer.IsInsideTree();
     private Node2D? ShowMoment(string name,bool behind=false,int size=1,bool small=false)
     {
-        if((name.StartsWith("rp_fall")?!Alive():!IsLive)||Duet.Script==null)return null;
+        if(!Plan.AllowsMoment(name)||(name.StartsWith("rp_fall")?!Alive():!IsLive)||Duet.Script==null)return null;
         // One running instance per kind and actor. Consecutive hits refresh only
         // their own local flash. Never attach VFX as Spine mesh children.
         if(_overlays.TryGetValue(name,out var active)&&Showable(active)){
@@ -102,6 +125,7 @@ internal sealed partial class PowerVisualContext
         if(fx==null)return null;
         try{
             fx.SetMeta("hiro_moment",name);
+            fx.Set("extra_sparks",Plan.EnableFlashes);
             fx.ZIndex=Sprite.ZIndex;fx.Position=Sprite.Position;
             fx.Call("configure",Sprite,name,Math.Min(SignatureMoves.Rate,2f),size,small,Duet.Settings.EnableEmaEffects,(int)VariantMode);
             fx.Call("intensity",Duet.Settings.EffectTier);
@@ -112,10 +136,17 @@ internal sealed partial class PowerVisualContext
             return fx;
         }catch{fx.QueueFree();throw;}
     }
-    internal void BlockGain(int value)
+    internal void BlockGain(int value,MegaCrit.Sts2.Core.Entities.Cards.CardPlay? cardPlay)
     {
-        if(value<1||!Duet.Settings.EnableGuardAndHurt||_won||!IsActor())return;
+        if(value<1||!Plan.EnableImpactAccents||!Duet.Settings.EnableGuardAndHurt||_won||!IsActor())return;
+        if(cardPlay!=null&&!Plan.Allows(cardPlay.Card.Type))return;
         var shield=JustAddedShield();
+        if(cardPlay!=null&&HasPaintedGuard(cardPlay)){
+            // A real shield for this precise cast is already on screen.
+            // Leave all unrelated block gains and the combat log intact.
+            if(shield!=null)FadeShield(shield,.075f);
+            return;
+        }
         // A nearby active card already supplies its own large plate.
         var own=Current()?.Contains("skill_")==true||Current()?.Contains("power_")==true;
         if(ShowMoment("ward",false,value,own)!=null && shield!=null)FadeShield(shield,.09f);
@@ -128,8 +159,10 @@ internal sealed partial class PowerVisualContext
         {
             if(_overlays.TryGetValue("ward",out var wall)&&Showable(wall))wall.QueueFree();
             ShowMoment(broken?"shatter":"parry",false,result.BlockedDamage);
-            bool reactive=Neutral()||Current()?.EndsWith("parry")==true;
-            if(result.UnblockedDamage==0&&reactive)_animator.SetTrigger(broken?"DuetBreak":"DuetParry");
+            var pending=Current();
+            bool reactive=Neutral()||pending?.EndsWith("parry",StringComparison.Ordinal)==true||
+                (!_transforming && AsterNames.Canonical(pending) is ("hiro_skill_guard" or "hiro_step_skill_guard" or "hiro_late_skill_guard" or "duet_break_guard" or "duet_stagger" or "duet_guard_stagger" or "n1_hurt"));
+            if(result.UnblockedDamage==0&&reactive)CatchSword(broken);
         }
         if(result.UnblockedDamage>0){
             // Self costs still have their own card choreography. Real external
@@ -149,7 +182,7 @@ internal sealed partial class PowerVisualContext
         if(amount<=0||!Duet.Settings.EnableHealingBloom||!IsActor()||_recallFrame==Engine.GetProcessFrames())return;
         if(Neutral())_animator.SetTrigger("DuetMend");
         if(ShowMoment("restore",false,amount,_won)!=null)_healingFrame=Engine.GetProcessFrames();
-        if(!_won&&TimeReversal&&Duet.Settings.EnableEmaEffects&&Duet.Settings.EnableCardEffects)
+        if(!_won&&TimeReversal&&Duet.Settings.EnableEmaEffects&&Duet.Settings.SkillLight)
             ShowMoment("rewind",true);
         if(!_won)ShowMoment("restore_glow",true,amount);
     }
@@ -178,8 +211,8 @@ internal static class WinBeforeRewards
 [HarmonyPriority(Priority.Last)]
 internal static class MeetBlock
 {
-    static void Postfix(Creature receiver,int amount){
-        if(PowerVisualSystem.Creatures.TryGetValue(receiver,out var actor))Duet.Try("ward",()=>actor.BlockGain(amount));
+    static void Postfix(Creature receiver,int amount,MegaCrit.Sts2.Core.Entities.Cards.CardPlay? cardPlay){
+        if(PowerVisualSystem.Creatures.TryGetValue(receiver,out var actor))Duet.Try("ward",()=>actor.BlockGain(amount,cardPlay));
     }
 }
 
@@ -228,6 +261,7 @@ internal static class RewindEnd
 {
     static void Postfix(MegaCrit.Sts2.Core.Entities.Cards.CardPlay cardPlay)
     {
+        Duet.Try("unspent cast",()=>SignatureEffects.EndCost(cardPlay));
         if(cardPlay.Card is MegaCrit.Sts2.Core.Models.Cards.NotYet&&
            PowerVisualSystem.Creatures.TryGetValue(cardPlay.Player.Creature,out var actor))
             actor.TimeReversal=false;

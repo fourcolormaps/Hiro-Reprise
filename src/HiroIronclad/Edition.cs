@@ -7,6 +7,8 @@ using System.Text;
 namespace HiroIronclad;
 internal sealed partial class PowerVisualSettings
 {
+    // Kept with the per-account presentation settings. Older files retain their saved style.
+    public string CardArtStyle {get;set;}="Classic";
     public bool EnableLastFlower {get;set;}=true;
     public bool EnableRecall {get;set;}=true;
     public bool EnableBossEntrance {get;set;}=true;
@@ -25,34 +27,18 @@ internal sealed partial class PowerVisualSettings
     public bool EnableCrystalHealth {get;set;}=true;
     public bool EnableRainMenu {get;set;}=true;
     public bool EnableWarriorRelics {get;set;}=true;
-    public bool EnableTaunt {get;set;}=true;
-    public bool EnableBodySlam {get;set;}=true;
-    public bool EnableFiendFire {get;set;}=true;
-    public bool EnableBastion {get;set;}=true;
     public bool EnableScore {get;set;}=true;
     public int MusicVolume {get;set;}=68;
     public int EffectTier {get;set;}=2;
     public bool EnableScoreWitch {get;set;}=true;
     public bool EnableScoreBoss {get;set;}=true;
     internal void ValidateEdition(){
+        if(CardArtStyle is not ("Classic" or "Simple" or "Vanilla")) CardArtStyle="Classic";
+        PresentationVersion=Math.Max(PresentationVersion,2);
+        EnableCardEffects=EnableAttackEffects||EnableSkillEffects||EnablePowerEffects;
         MusicVolume=Math.Clamp(MusicVolume,0,100);
         EffectTier=Math.Clamp(EffectTier,0,3);
         KeepSoloArt=KeepSoloArt?.Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()??[];
-    }
-    internal void Preset(int level) {
-        EffectTier=Math.Clamp(level,0,3);
-        MaxAmbientPetals=new[]{1,4,7,8}[EffectTier];
-        EnableAfterimages=EffectTier>=2;
-        EnableFastCutIns=EffectTier>=2;
-        CutInCooldownMs=new[]{6000,3600,2400,1150}[EffectTier];
-        EnableCutIns=EffectTier>=1;
-        EnableCardEffects=EffectTier>=1;
-        EnablePowerResponses=EffectTier>=1;
-        EnableWitchRegalia=EffectTier>=1;
-        EnableEmaEffects=EffectTier>=1;
-        EnableGuardAndHurt=EffectTier>=1;
-        EnableHealingBloom=EffectTier>=1;
-        EnableIdleGestures=EffectTier>=1;
     }
 }
 internal static partial class Edition

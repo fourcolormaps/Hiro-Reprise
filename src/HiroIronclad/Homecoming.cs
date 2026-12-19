@@ -19,7 +19,7 @@ internal static partial class Duet
         var scene=history.Win?(wish?"promise":"home"):"rain";
         var path=scene=="home"?Path.Combine(root,"homeward.png"):Edition.Asset(scene+".png");
         if(history.Win&&!File.Exists(path)){scene="home";path=Path.Combine(root,"homeward.png");}
-        if(!File.Exists(path)||Script==null)return;
+        if(!File.Exists(path))return;
         var front=view.GetNode<Control>("%Ui");
         Node ancestor=front;
         while(ancestor.GetParent()!=view)ancestor=ancestor.GetParent();
@@ -33,7 +33,7 @@ internal static partial class Duet
                 MouseFilter=Control.MouseFilterEnum.Ignore,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode=TextureRect.StretchModeEnum.KeepAspectCovered,
                 TextureFilter=CanvasItem.TextureFilterEnum.LinearWithMipmaps};
-            var motes=NewLayer("HiroSpring")!;
+            var motes=Settings.EnableAmbientEffects?NewLayer("HiroSpring"):null;
             stage.Modulate=new Color(1,1,1,0);
             view.AddChild(stage);
             view.MoveChild(stage,ancestor.GetIndex());
@@ -42,10 +42,10 @@ internal static partial class Duet
                 stage.AnchorRight=1.087f;stage.AnchorTop=-.0435f;stage.AnchorBottom=1.0435f;
             }
             stage.AddChild(photo);photo.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-            stage.AddChild(motes);
+            if(motes!=null)stage.AddChild(motes);
             stage.SetMeta("hiro_ending",scene);
-            if(scene=="home")motes.Call("first_light");
-            else motes.Call("chapter",scene,Settings.EffectTier);
+            if(scene=="home")motes?.Call("first_light");
+            else motes?.Call("chapter",scene,Settings.EffectTier);
             // Godot reparents the room's characters into the screen, *above* its backstop.
             // Fade that presentation group only. Don't touch any gameplay actors.
             var reveal=stage.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);

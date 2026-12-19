@@ -41,6 +41,7 @@ public sealed class HiroConsoleCmd : AbstractConsoleCmd
 internal static partial class Duet
 {
     internal static Godot.Collections.Array Cabinet(){
+        Brooches(true);
         var pile=new Godot.Collections.Array();
         foreach(var key in new[]{"BurningBlood","BlackBlood","Brimstone","CharonsAshes","DemonTongue","PaperPhrog","RedSkull","RuinedHelmet","SelfFormingClay"}){
             if(!collection.TryGetValue(key,out var pictures))continue;
@@ -56,7 +57,10 @@ internal static partial class Edition
     internal static void ShowAlbum(string key){
         var page=NewLeaf("HiroTheater")??throw new InvalidOperationException("演出册无法打开");
         try{
-            page.TreeExiting+=()=>StopListening(page);
+            page.TreeExiting+=()=>Duet.Try("close preview",()=>{
+                StopListening(page);TrimBook();
+                Duet.SyncArt();
+            });
             page.Connect("cue",Callable.From<string,Control,float>((title,root,speed)=>{
                 try{Project(page,title,root,speed);}
                 catch(Exception e){
@@ -76,6 +80,7 @@ internal static partial class Edition
         if(key=="relics"){
             sheet.Call("show_tokens",Duet.Cabinet());return;
         }
+        Duet.EnsureCanvas();
         if(tune||key is "menu" or "duo" or "promise" or "rain" or "home"){
             string id=key switch {"duo" or "music"=>"salon","judgment"=>"menu","nocturne"=>"promise",_=>key};
             var texture=Texture(id=="home"?"../duet/homeward":id)??throw new InvalidDataException(id);

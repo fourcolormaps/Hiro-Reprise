@@ -13,7 +13,6 @@ namespace HiroIronclad;
 internal static partial class Edition
 {
     private static GDScript? template;
-    private static ImageTexture? frontispiece;
     internal static Control? NewPage(string id)
     {
         template??=SignatureEffects.LoadScript("Folio");
@@ -37,6 +36,8 @@ internal static partial class Edition
     internal static void ClosePage(string id)
     {
         if(NGame.Instance?.GetNodeOrNull<CanvasLayer>(id) is {} old){
+            var page=old.GetNodeOrNull<Control>("Page");
+            if(id=="HiroBook"&&page!=null&&page.HasMethod("flush_book"))page.Call("flush_book");
             old.Visible=false;old.GetParent()?.RemoveChild(old);old.QueueFree();
         }
     }
@@ -57,12 +58,7 @@ internal static partial class Edition
         page.Connect("fold",Callable.From(()=>{if(GodotObject.IsInstanceValid(paper)&&paper.IsInsideTree())ClosePage(id);}));
         return page;
     }
-    static PowerVisualSettings Decode(string text)
-    {
-        var s=JsonSerializer.Deserialize<PowerVisualSettings>(text)??throw new InvalidDataException("空设置");
-        s.Validate();
-        return s;
-    }
+    static PowerVisualSettings Decode(string text)=>PowerVisualSettings.Read(text,true);
     static void SaveFolio(PowerVisualSettings values){
         var fresh=JsonSerializer.SerializeToNode(values)!.AsObject();
         string? old=UserFiles.ReadPreferences();
@@ -70,19 +66,44 @@ internal static partial class Edition
             try {
                 var prior=JsonNode.Parse(old)?.AsObject();
                 if(prior!=null)foreach(var pair in prior)
+                {
+                    // Retire the five per-card overrides on the next normal save.
+                    // Other unknown keys may belong to newer versions and must survive.
+                    if(pair.Key is "EnableTaunt" or "EnableBodySlam" or "EnableFiendFire" or "EnableBastion" or "EnablePairStrike")continue;
                     if(!fresh.ContainsKey(pair.Key))fresh.Add(pair.Key,pair.Value?.DeepClone());
-            } catch(Exception ex) when(ex is JsonException or InvalidOperationException) {
-                GD.PushWarning("[HiroIronclad] Broken preferences kept as previous copy.");
+                }
+            } catch(Exception ex) when(ex is JsonException or InvalidOperationException or ArgumentException) {
+                // JsonObject materializes member names on enumeration. Repeated
+                // names can throw here even after Parse succeeded. Commit backs
+                // up the original text separately before accepting new options.
+                GD.PushWarning("[HiroIronclad] Malformed preferences will be kept in the damaged copy.");
             }
         }
         var encoded=fresh.ToJsonString(new JsonSerializerOptions{WriteIndented=true})+"\n";
         Decode(encoded);
         UserFiles.Commit(encoded,old);
+        var previous=PowerVisualSystem.Settings;
         PowerVisualSystem.Settings=values;
-        Duet.Try("music preferences",RefreshScore);
-        if(TitleRoot?.TryGetTarget(out var title)==true&&GodotObject.IsInstanceValid(title)&&title.IsInsideTree())
-            Duet.Try("theme",()=>Wallpaper(title));
-        GD.Print("[Reprise] Saved visual settings • tier "+values.EffectTier);
+        Duet.Try("refresh",()=>ApplyPreferences(previous));
+        GD.Print("[Reprise] Saved visual settings • "+values.PresentationMode+" • "+values.CardArtStyle);
+    }
+    // Only the selected Hiro entry receives this shortcut. The game owns
+    // the details panel. Clearing it or selecting a different mod removes it.
+    internal static void SyncModEntry(Control host,bool active)
+    {
+        var old=host.GetNodeOrNull<Control>("HiroModSettings");
+        if(old!=null){
+            if(active)return;
+            host.RemoveChild(old);old.QueueFree();
+        }
+        if(!active||host.GetNodeOrNull<Control>("ModDescription") is not { } panel)return;
+        var page=NewPage("HiroModSettings");
+        if(page==null)return;
+        try{
+            host.AddChild(page);
+            page.Connect("read_book",Callable.From(()=>Duet.Try("mod settings",OpenFolio)));
+            page.Call("mod_entry",panel);
+        }catch{page.QueueFree();throw;}
     }
     public static void OpenFolio()
     {
@@ -90,22 +111,27 @@ internal static partial class Edition
         try{
             page.Connect("write_book",Callable.From<string,int>((raw,level)=>{
                 try{
-                    if(level==5){page.Call("assign_draft",JsonSerializer.Serialize(new PowerVisualSettings()),"已载入默认设置，保存后生效");return;}
-                    var next=Decode(raw);
-                    if(level is >=0 and <=3){
-                        next.Preset(level);
-                        page.Call("assign_draft",JsonSerializer.Serialize(next),"已调整特效设置，音乐、卡图与界面保持不变");
-                        return;
-                    }
+                    var next=level switch{
+                        5=>PowerVisualSettings.Profile(0),
+                        >=0 and <=2=>PowerVisualSettings.Profile(level,Decode(raw)),
+                        _=>Decode(raw)
+                    };
                     SaveFolio(next);
-                    ClosePage("HiroBook");
+                    if(level>=0)page.Call("assign_draft",JsonSerializer.Serialize(next),level==5?"已恢复完整模式和默认设置":"已应用并自动保存");
+                    else page.Call("book_saved");
                 }catch(Exception ex){
                     GD.PushWarning("[Reprise] Settings unchanged • "+ex.Message);
                     page.Call("warn_user","未保存，请检查设置文件或目录写入权限");
                 }
             }));
-            frontispiece??=Texture("menu");
-            page.Call("show_book",JsonSerializer.Serialize(Opt),(Variant)frontispiece!);
+            Duet.HookCards();
+            if(page.HasSignal("style_sample")){
+                page.Set("has_card_styles",Duet.CardControlsAvailable);
+                page.Connect("style_sample",Callable.From<Control,string>((slot,style)=>
+                    Duet.Try("card sample",()=>Duet.PreviewCard?.Invoke(slot,style))));
+            }
+            var cover=Opt.EnableRainMenu?Texture("menu"):null;
+            page.Call("show_book",JsonSerializer.Serialize(Opt),(Variant)cover!);
         }catch{ClosePage("HiroBook");throw;}
     }
 }

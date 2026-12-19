@@ -35,26 +35,42 @@ internal static class Workshop
             throw new InvalidDataException($"SHA-256 mismatch for {path}\nExpected {expected}\nReceived {actual}");
     }
 
-    // Read only three named embedded PNG resources as PE data. There is no assembly
-    // load, module initialization or reflection invocation on the supplied DLL.
-    private static void ReadPortraits(byte[] dll, string work)
+    // The caller verifies the whole DLL before extraction. Read only named resources
+    // in its PE data, without loading the assembly or invoking any of its code.
+    private static void ReadEmbeddedArt(byte[] dll, string work)
     {
         using var pe = new PEReader(new MemoryStream(dll, writable: false));
         var metadata = pe.GetMetadataReader();
         var resourceSection = pe.PEHeaders.CorHeader!.ResourcesDirectory;
         var section = pe.GetSectionData(resourceSection.RelativeVirtualAddress);
-        foreach (string portrait in new[] { "AttackPortrait.png", "SkillPortrait.png", "PowerPortrait.png" })
+
+        byte[] Read(string name)
         {
             var resource = metadata.ManifestResources.Select(metadata.GetManifestResource)
-                .Single(r => r.Implementation.IsNil && metadata.GetString(r.Name) == "HiroIronclad." + portrait);
+                .Single(r => r.Implementation.IsNil && metadata.GetString(r.Name) == "HiroIronclad." + name);
             int offset = checked((int)resource.Offset);
             var reader = section.GetReader(offset, resourceSection.Size - offset);
             int length = reader.ReadInt32();
-            if (length < 8 || length > reader.RemainingBytes) throw new InvalidDataException(portrait);
-            var png = reader.ReadBytes(length);
+            if (length < 8 || length > reader.RemainingBytes) throw new InvalidDataException(name);
+            return reader.ReadBytes(length);
+        }
+
+        foreach (string portrait in new[] { "AttackPortrait.png", "SkillPortrait.png", "PowerPortrait.png" })
+        {
+            var png = Read(portrait);
             if (!png.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
                 throw new InvalidDataException($"Not a PNG: {portrait}");
             File.WriteAllBytes(Path.Combine(work, portrait), png);
+        }
+
+        string icons = Directory.CreateDirectory(Path.Combine(work, "icons")).FullName;
+        string[] relics = ["BlackBlood", "Brimstone", "BurningBlood", "CharonsAshes", "DemonTongue",
+                            "PaperPhrog", "RedSkull", "RuinedHelmet", "SelfFormingClay"];
+        foreach (string key in relics)
+        {
+            byte[] thumbnail = Read("Brooch." + key + ".hic");
+            if (thumbnail.Length <= 64) throw new InvalidDataException($"Invalid thumbnail: {key}");
+            File.WriteAllBytes(Path.Combine(icons, key + ".hic"), thumbnail);
         }
     }
 
@@ -78,7 +94,7 @@ internal static class Workshop
             switch (path)
             {
                 case Hero:
-                    ReadPortraits(bytes, work);
+                    ReadEmbeddedArt(bytes, work);
                     break;
                 case Pack:
                     using (var file = File.Open(dest, FileMode.CreateNew, FileAccess.Write))
@@ -89,7 +105,7 @@ internal static class Workshop
                     break;
             }
         }
-        Console.WriteLine("Prepared three local portraits and rebuilt the mod PCK from source scripts.");
+        Console.WriteLine("Prepared three portraits and nine relic thumbnails locally. Rebuilt the mod PCK from source scripts.");
     }
 
     public static void Verify(string content)
@@ -101,6 +117,6 @@ internal static class Workshop
             throw new InvalidDataException("Output file list differs from the Workshop release.");
         foreach (var (path, digest) in expected)
             RequireDigest(path, digest, File.ReadAllBytes(Path.Combine(content, path)));
-        Console.WriteLine($"Verified {expected.Count} files against Workshop release 1.0.0 (SHA-256).");
+        Console.WriteLine($"Verified {expected.Count} files against the 2.0.0 content manifest (SHA-256).");
     }
 }

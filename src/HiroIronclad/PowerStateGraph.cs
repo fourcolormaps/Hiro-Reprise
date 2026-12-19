@@ -15,7 +15,6 @@ internal sealed partial class PowerVisualSettings
     public bool EnableHomecoming { get; set; } = true;
     public bool EnableGuardAndHurt { get; set; } = true;
     public bool EnableHealingBloom { get; set; } = true;
-    public bool EnablePairStrike { get; set; } = true;
     public bool EnableEmaEffects { get; set; } = true;
     public int[] StrengthThresholds { get; set; } = [1, 6, 12];
     public bool EnableSignatureMoves { get; set; } = true;
@@ -93,6 +92,14 @@ internal sealed class PowerStateGraph
                     Actions.Add((action, trigger, () => (_mode() is HiroVisualState.WitchTransformation ? HiroVisualState.WitchForm : _mode()) == form));
                 }
             }
+            else if (state.Id is "cast" or "hurt")
+            {
+                foreach(var form in AsterNames.Forms){
+                    var name=(form==HiroVisualState.Normal?"n1_":AsterNames.Prefix(form))+state.Id;
+                    var action=new AnimState(name,state.IsLooping){BoundsContainer=state.BoundsContainer};
+                    Actions.Add((action,trigger,()=>AsterNames.Playable(_mode())==form));
+                }
+            }
             else Actions.Add((state, trigger, null));
         }
         // Keep the animation names available if the player turns effects on
@@ -117,5 +124,5 @@ internal sealed class PowerStateGraph
     }
     internal bool ShouldRefresh(string? current, string? completed)
         => current != DesiredIdle && (IsIdle(current) || (current == completed &&
-            (Actions.Any(x => x.State.Id == completed) || current is "strength_gain" or "witch_transform")));
+            (Actions.Any(x => x.State.Id == completed) || current is "strength_gain" or "witch_transform" || AsterNames.IsBridge(current))));
 }

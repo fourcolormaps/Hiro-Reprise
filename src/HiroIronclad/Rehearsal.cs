@@ -26,7 +26,6 @@ internal static partial class SignatureEffects
 {
     internal static void Rehearse(Control stage,Node2D row,Node2D actor,string key,float speed)
     {
-        var attack=_script??throw new InvalidOperationException("signature visual unavailable");
         var player=new MegaSprite(actor).GetAnimationState();
         actor.Call("set_time_scale",speed);
         player.SetAnimation("idle_loop",true);
@@ -53,7 +52,7 @@ internal static partial class SignatureEffects
             }));
         }
         if(key=="bastion"){
-            var power=_powerScript??throw new InvalidOperationException("power visual unavailable");
+            var power=_powerScript??LoadScript("Powers");
             Cue(.12,()=>{
                 Take("power_bastion");
                 foreach(string part in new[]{"back","cast"}){
@@ -67,6 +66,7 @@ internal static partial class SignatureEffects
             Cue(.96,()=>row.GetNode<Node2D>("Samplerp_bastion").Call("fortify",42));
             return;
         }
+        var attack=_script??LoadScript("Combat");
         var target=new Control{Name="Mark",Position=new Vector2(704,183),Size=new Vector2(210,306),MouseFilter=Control.MouseFilterEnum.Ignore};
         stage.AddChild(target);
         var marker=Edition.Mount(target,"practice")!;

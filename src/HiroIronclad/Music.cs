@@ -40,7 +40,8 @@ internal static partial class Edition
         string file=Asset("music/"+title+".ogg");
         if(!File.Exists(file))return null;
         song=AudioStreamOggVorbis.LoadFromFile(file);
-        if(song==null||song.GetLength()<10)return null;
+        if(song==null)return null;
+        if(song.GetLength()<10){song.Dispose();return null;}
         song.Loop=true;
         arrangements.Add(title,song);
         return song;
@@ -79,8 +80,18 @@ internal static partial class Edition
         }),0f,1f,.34);
         return next;
     }
+    private static void ReleaseSongs(){
+        foreach(var audio in arrangements.Values)audio.Dispose();
+        arrangements.Clear();
+    }
     internal static void RefreshScore(){
         if(listener!=null&&GodotObject.IsInstanceValid(listener)&&listener.IsInsideTree())Music(listener,playingBoss,playingWitch);
+        if(!Opt.EnableScore||Opt.MusicVolume==0){
+            if(release!=null&&GodotObject.IsInstanceValid(release)&&!release.IsQueuedForDeletion()){
+                release.Stop();release.QueueFree();
+            }
+            release=null;ReleaseSongs();
+        }
     }
     private static void FadeOut(AudioStreamPlayer current,double duration){
         if(!GodotObject.IsInstanceValid(current)||current.IsQueuedForDeletion())return;
@@ -111,8 +122,12 @@ internal static partial class Edition
         if(!Opt.EnableScore||Opt.MusicVolume==0){EndMusic(source,false);return;}
         string title=witch&&Opt.EnableScoreWitch?"witch":boss&&Opt.EnableScoreBoss?"boss":"walk";
         if(variation==title&&Scoring){deck!.VolumeLinear=ScoreGain*fade;return;}
-        var song=Song(title);
-        if(song==null)return;
+        AudioStreamOggVorbis? song;
+        try{song=Song(title);}
+        catch{EndMusic(source,false);throw;}
+        // A disabled variation must not keep playing when the requested
+        // replacement is missing. Give the native bus its previous volume.
+        if(song==null){EndMusic(source,false);return;}
         var old=Scoring?deck:null;
         if(old==null){
             var save=SaveManager.Instance.SettingsSave;
@@ -123,7 +138,7 @@ internal static partial class Edition
         try{
             source.AddChild(next);
             next.Play(pos);
-            if(!next.Playing){next.QueueFree();return;}
+            if(!next.Playing){next.QueueFree();EndMusic(source,false);return;}
             deck=next;variation=title;fade=0;
             RestoreBus();
             if(old!=null)FadeOut(old,.87);

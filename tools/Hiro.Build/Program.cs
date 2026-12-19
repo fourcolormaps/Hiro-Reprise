@@ -10,7 +10,7 @@ static void CheckBaseline(IReadOnlyDictionary<string, byte[]> scripts)
         Workshop.RequireDigest(name, reference[name], bytes);
 
     var release = Workshop.ReadList("workshop");
-    if (release.Count != 147 || new[] { Workshop.Hero, Workshop.Cards, Workshop.Pack }.Any(k => !release.ContainsKey(k)))
+    if (release.Count != 254 || new[] { Workshop.Hero, Workshop.Cards, Workshop.Pack }.Any(k => !release.ContainsKey(k)))
         throw new InvalidDataException("Incomplete release manifest.");
     foreach (var name in new[] { Workshop.HeroManifest, Workshop.CardsManifest })
     {
@@ -18,7 +18,8 @@ static void CheckBaseline(IReadOnlyDictionary<string, byte[]> scripts)
         Workshop.RequireDigest(name, release[name], bytes);
         using var doc = JsonDocument.Parse(bytes);
         var mod = doc.RootElement;
-        if (mod.GetProperty("id").GetString() != name.Split('/')[0] || mod.GetProperty("affects_gameplay").GetBoolean())
+        if (mod.GetProperty("id").GetString() != name.Split('/')[0] ||
+            mod.GetProperty("version").GetString() != "2.0.0" || mod.GetProperty("affects_gameplay").GetBoolean())
             throw new InvalidDataException($"Unexpected visual mod identifier or flags: {name}");
         Console.WriteLine($"{mod.GetProperty("id")} {mod.GetProperty("version")}");
     }

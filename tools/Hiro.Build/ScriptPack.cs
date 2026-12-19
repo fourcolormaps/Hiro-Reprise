@@ -6,23 +6,16 @@ namespace Hiro.Build;
 /// <summary>Assemble the five scripts in the same order as the authoring build.</summary>
 internal static class ScriptPack
 {
-    private static readonly Dictionary<string, string[]> Bundles = new()
-    {
-        ["Combat"] = ["SignatureVfx", "SkillVfx"],
-        ["Powers"] = ["SignatureVfx", "SkillVfx", "PowerVfx"],
-        ["CutIn"] = ["CutIn"],
-        ["Together"] = ["Duet", "Reprise", "Ornaments"],
-        ["Folio"] = ["Folio"]
-    };
-
     public static Dictionary<string, byte[]> Assemble()
     {
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         const string src = "src/HiroIronclad/";
-        foreach (var (name, parts) in Bundles)
+        foreach (var name in new[] { "Combat", "Powers", "CutIn", "Together", "Folio" })
         {
-            var body = string.Join('\n', parts.Select(p => File.ReadAllText(src + "fx/" + p + ".gd")));
-            files.Add("HiroIronclad/fx/" + name + ".gd", Encoding.UTF8.GetBytes(body));
+            string path = "HiroIronclad/fx/" + name + ".gd";
+            string body = File.ReadAllText("src/" + path);
+            if (name == "Combat") body = AshBillows.Expand(body);
+            files.Add(path, Encoding.UTF8.GetBytes(body));
         }
         foreach (var name in new[] { "selection_background.gd", "selection_background.tscn", "selection_motion.gdshader" })
             files.Add("HiroIronclad/ui/" + name, File.ReadAllBytes(src + "ui/" + name));
@@ -52,6 +45,7 @@ internal static class ScriptPack
         using var directory = new BinaryWriter(table);
         directory.Write(count);
         var keys = new HashSet<string>(StringComparer.Ordinal);
+        long previousEnd = start;
         for (int i = 0; i < count; i++)
         {
             int n = input.ReadInt32();
@@ -64,7 +58,14 @@ internal static class ScriptPack
                 offset < 0 || length < 0 || offset > index - start || length > index - start - offset)
                 throw new InvalidDataException($"Invalid PCK entry: {name}");
 
-            var data = original.AsSpan((int)(start + offset), (int)length);
+            // This pack stores entries in directory order. Preserve any extra alignment
+            // blocks reserved between entries, even if the preceding script was resized.
+            long originalStart = start + offset;
+            if (originalStart < previousEnd || offset % 32 != 0)
+                throw new InvalidDataException($"Unordered or misaligned PCK entry: {name}");
+            writer.Write(original.AsSpan((int)previousEnd, (int)(originalStart - previousEnd)));
+            previousEnd = (originalStart + length + 31) & ~31L;
+            var data = original.AsSpan((int)originalStart, (int)length);
             // MD5 is a field in Godot's file format. The input is verified with SHA-256 first.
             if (!MD5.HashData(data).AsSpan().SequenceEqual(checksum))
                 throw new InvalidDataException($"Invalid PCK checksum: {name}");
@@ -85,6 +86,8 @@ internal static class ScriptPack
         if (input.BaseStream.Position != original.Length || !keys.IsSupersetOf(scripts.Keys))
             throw new InvalidDataException("Incomplete script set or unexpected directory data.");
 
+        if (previousEnd > index) throw new InvalidDataException("Invalid PCK data alignment.");
+        writer.Write(original.AsSpan((int)previousEnd, (int)(index - previousEnd)));
         long newIndex = output.Position;
         table.WriteTo(output);
         output.Position = 32;

@@ -21,6 +21,7 @@ func configure(actor:Node2D,kind:String,image:Texture2D,speed:float):
     portrait=image
     rate=speed
     life=.55 if kind=="attack" else .68 if kind=="skill" else .76
+var extra_sparks:bool=true
 func _ready():
     z_index=0
     texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -116,7 +117,7 @@ func attack_frame(t:float):
         for i in 3:
             blade(start+Vector2(j*i*13.,0.),dy*1.03,5.-i,col(RUBY if i!=1 else HOT,.96-i*.2))
     var flash=sin(PI*unit((t-.135)/.52))
-    if f>.94 and flash>.012:
+    if extra_sparks and f>.94 and flash>.012:
         var eye=image_at(Vector2(.27,.428))
         blade(eye,Vector2(42.,-9.)*flash,1.8,col(RUBY,.59))
         blade(eye,Vector2(19.,-4.)*flash,.95,col(HOT,.93))

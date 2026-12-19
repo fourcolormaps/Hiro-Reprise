@@ -19,7 +19,7 @@ internal static partial class Duet
     static string lastCamp="";
     internal static string DealCamp(){
         var deck=new[]{"tea","petal","doze"}.Where(x=>x!=lastCamp).ToArray();
-        return lastCamp=deck[Random.Shared.Next(deck.Length)];
+        return lastCamp=deck[StageRandom.Next(deck.Length)];
     }
     internal static void StagePair(Node2D actor,bool rest,float target=612,int chapter=1)
     {
@@ -28,9 +28,13 @@ internal static partial class Duet
         if(hiro==null||!hiro.HasMeta("hiro_social_skin"))return;
         // The guest stays inside a plain Node2D. Ironclad's own direct Spine child
         // and the merchant's child index are the only ones the room controls.
-        var layer=NewLayer(StageName);
+        bool quietCamp=rest&&!Settings.EnableAmbientEffects;
+        var layer=quietCamp?new Node2D{Name=StageName}:NewLayer(StageName);
         if(layer==null)return;
         var initial=hiro.Transform;
+        var initialMode=hiro.ProcessMode;
+        var initialVisible=hiro.Visible;
+        Node2D? shadows=null;
         var original=actor.GetNodeOrNull<Sprite2D>("HiroRestSeat");
         var initialSeat=original?.Position??Vector2.Zero;
         try{
@@ -41,7 +45,7 @@ internal static partial class Duet
             bool pair=rest&&chapter==3;
             bool nearer=rest&&chapter==2;
             var moment=rest&&Settings.EnableCampGestures?DealCamp():pair?"doze":"";
-            var pos=rest?new Vector2(pair?66:nearer?target-78:target,300*ratio):new Vector2(102,4);
+            var pos=rest?new Vector2(pair?66:nearer?target-78:target,300*ratio):new Vector2(hiro.HasMeta("hiro_merchant")?152:102,4);
             string clip=!rest?"offer_loop":pair?"sit_"+moment+"_loop":moment==""?"tea_loop":"camp_"+moment+"_loop";
             var ema=Companion(layer,clip,rest?.207f:.276f,rest&&!pair,pos);
             if(rest){
@@ -52,6 +56,7 @@ internal static partial class Duet
                 }
                 if(pair){
                     hiro.Visible=false;
+                    hiro.ProcessMode=Node.ProcessModeEnum.Disabled;
                     if(original!=null)original.Position+=Vector2.Right*19/ratio;
                 }
                 if(SocialVisualAssets.SeatTexture is { } seat){
@@ -61,7 +66,7 @@ internal static partial class Duet
                     layer.MoveChild(mirror,0);
                 }
             }else{
-                hiro.Position=new Vector2(-99,0);
+                hiro.Position=new Vector2(hiro.HasMeta("hiro_merchant")?-161:-99,0);
             }
             // Synchronize only the visual loop. No use of the game's random stream.
             var state=new MegaSprite(hiro).GetAnimationState();
@@ -70,9 +75,13 @@ internal static partial class Duet
                 state.SetAnimation(area+"_"+moment+"_loop");
             }
             using(var track=state.GetCurrent(0))track?.SetTrackTime(0);
-            layer.Call("stage_pair",hiro,ema,rest);
-            if(rest)layer.Call("story",chapter,moment,Settings.EffectTier);
-            var shadows=NewLayer("HiroFloor");
+            if(!quietCamp){
+                layer.Set("shop_decoration",Settings.EnableAmbientEffects);
+                layer.Set("extra_sparks",Settings.EnableFlashes);
+                layer.Call("stage_pair",hiro,ema,rest);
+                if(rest)layer.Call("story",chapter,moment,Settings.EffectTier);
+            }
+            shadows=NewLayer("HiroFloor");
             if(shadows!=null){
                 shadows.Scale=layer.Scale;
                 actor.AddChild(shadows);actor.MoveChild(shadows,rest?0:hiro.GetIndex());
@@ -84,7 +93,9 @@ internal static partial class Duet
             GD.Print("[Duet] Joined "+(rest?"campfire":"shop")+" at "+pos+" / "+ratio+"  "+chapter+" "+clip);
         }catch{
             hiro.Transform=initial;
-            hiro.Visible=true;
+            hiro.Visible=initialVisible;
+            hiro.ProcessMode=initialMode;
+            shadows?.QueueFree();
             if(original!=null)original.Position=initialSeat;
             layer.QueueFree();
             throw;
@@ -92,8 +103,14 @@ internal static partial class Duet
     }
     internal static void Shop(NMerchantRoom room)
     {
-        if(room.PlayerVisuals.Count!=1)return;
-        StagePair(room.PlayerVisuals[0],false);
+        if(room.PlayerVisuals.Count==1)StagePair(room.PlayerVisuals[0],false);
+        foreach(var actor in room.PlayerVisuals){
+            if(Stage(actor)!=null)continue;
+            var hero=actor.GetNodeOrNull<Node2D>("SpineSprite");
+            if(hero?.HasMeta("hiro_merchant")!=true)continue;
+            var state=new MegaSprite(hero).GetAnimationState();
+            state.SetAnimation("window_loop");
+        }
     }
     internal static void Camp(NRestSiteRoom room)
     {
@@ -125,7 +142,8 @@ internal static partial class Duet
     {
         if(room.characterAnims.Count==1){
             var rest=option is HealRestSiteOption;
-            Stage(room.characterAnims[0])?.Call("moment",rest?"rest":"smith");
+            if(Stage(room.characterAnims[0]) is {} display&&display.HasMethod("moment"))
+                display.Call("moment",rest?"rest":"smith");
         }
     }
 }

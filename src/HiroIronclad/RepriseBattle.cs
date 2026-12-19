@@ -33,17 +33,14 @@ internal sealed partial class PowerVisualContext
                 player.AddAnyState("Reprise_"+name,Action(prefix+name,end,prefix+"still_loop"),()=>VariantMode==form&&!_stopped&&(_won==end));
             }
         }
-        if(_controller.HasAnimation("reprise_fall"))
-            player.AddAnyState("Dead",new AnimState("reprise_fall"),()=>Plan.EnableLastFlower);
-        if(_controller.HasAnimation("reprise_recall")){
-            // Without a native Revive branch, NCreature starts a temporary fade
-            // and jumps straight to Idle at 0.20, hiding the entire reach.
-            player.AddAnyState("Revive",Action("reprise_recall"),()=>_arrived&&!_won&&!_stopped&&!_creature.IsDead&&Plan.EnableRecall&&_recallFrame.HasValue&&Engine.GetProcessFrames()-_recallFrame.Value<=2);
-        }
     }
     private void NoticeLoss(int oldValue,int value)
     {
-        if(_arrived&&!_won&&oldValue>value)_lostHp=true;
+        if(_arrived&&!_won&&oldValue>value){
+            _lostHp=true;
+            _hurtStamp=Engine.GetProcessFrames();
+            _lastLoss=oldValue-value;
+        }
     }
     private bool InGesture(){
         var now=Current();
@@ -64,24 +61,24 @@ internal sealed partial class PowerVisualContext
     }
     private void Rest(float seconds){
         StopGestures();
-        if(_disposed||_won||!_arrived||!Alive()||!Sprite.IsInsideTree())return;
+        if(!Plan.EnableIdleGestures||_disposed||_won||!_arrived||!Alive()||!Sprite.IsInsideTree())return;
         _pause=Sprite.GetTree().CreateTimer(seconds,false);
         _pause.Timeout+=NextGesture;
     }
     private void NextGesture()=>Duet.Try("idle",()=>{
         StopGestures();
         if(_disposed||_won||!_arrived||!Alive()||_stopped)return;
-        if(!Plan.EnableIdleGestures){Rest(10f);return;}
+        if(!Plan.EnableIdleGestures)return;
         var cm=CombatManager.Instance;
         if(!IsActor()||cm.IsPaused||cm.PlayerActionsDisabled||!cm.IsInProgress||cm.IsEnemyTurnStarted||
            _transforming||!PowerStateGraph.IsIdle(Current())||_creature.GetHpPercentRemaining()<=.30||
            _creature.Player==null||cm.IsExecutingCardOrPotionEffect(_creature.Player)){
             Rest(3.9f);return;
         }
-        _gesture=(_gesture+Random.Shared.Next(1,3))%3;
+        _gesture=(_gesture+Duet.StageRandom.Next(1,3))%3;
         string choice=_demon&&_gesture==2&&Plan.EnableWitchRegalia?"vigil":new[]{"listen","ribbon","exhale"}[_gesture];
         _animator.SetTrigger("Reprise_"+choice);
-        Rest(9+Random.Shared.NextSingle()*9f);
+        Rest(9+Duet.StageRandom.NextSingle()*9f);
     });
     private bool BeginReprise(CombatState state){
         _solo=state.Players.Count==1;
@@ -89,9 +86,9 @@ internal sealed partial class PowerVisualContext
         _boss=state.Encounter?.RoomType==RoomType.Boss;
         _runSeed=state.RunState.Rng.StringSeed;
         _opened=true;
-        _gesture=Random.Shared.Next(3);
+        if(Plan.EnableIdleGestures)_gesture=Duet.StageRandom.Next(3);
         Duet.Try("wardrobe",Wardrobe);
-        Duet.Try("idle timer",()=>Rest(7f+Random.Shared.NextSingle()*6f));
+        if(Plan.EnableIdleGestures)Duet.Try("idle timer",()=>Rest(7f+Duet.StageRandom.NextSingle()*6f));
         if(_boss&&Plan.EnableBossEntrance&&Plan.EnablePrologue&&Neutral()){
             _animator.SetTrigger("Reprise_gate"+_act);
             ShowMoment("rp_gate",true,_act);
@@ -100,27 +97,30 @@ internal sealed partial class PowerVisualContext
         }
         return false;
     }
+    private void ShowLastFlower()
+    {
+        ReleaseLight();
+        // Deliberately keep the game's death timer unmodified.
+        foreach(var name in new[]{"rp_bastion","rp_aura","rp_gaze","rp_rewind","rp_reach","rp_catch","ward","restore","restore_glow","shelter"})HideMoment(name);
+        StopGestures();
+        var flower=ShowMoment("rp_fall");
+        flower?.Call("n1_last_stand");
+        ShowMoment("rp_fall_shadow",true);
+    }
     private void RepriseStarted(GodotObject track,string clip)
     {
-        if(clip=="reprise_fall"){
-            // Deliberately keep the game's death timer unmodified.
-            foreach(var name in new[]{"rp_bastion","rp_aura","rp_gaze","rp_rewind","rp_reach","rp_catch","ward","restore","restore_glow","shelter"})HideMoment(name);
-            StopGestures();
-            ShowMoment("rp_fall");
-            ShowMoment("rp_fall_shadow",true);
-            return;
-        }
+        if(Falling(clip)||Rising(clip))return;
         if(clip.EndsWith("_still_loop"))return;
         float speed=InGesture()?1:Math.Min(SignatureMoves.Rate,2f);
         track.Call("set_time_scale",speed);
-        track.Call("set_mix_duration",(clip=="reprise_recall"?.018f:InGesture()?.13f:.06f)/speed);
+        track.Call("set_mix_duration",(InGesture()?.13f:.06f)/speed);
         if(clip.EndsWith("_ribbon")||clip.EndsWith("_listen")||clip.EndsWith("_vigil"))
             ShowMoment("rp_gesture",false,clip.EndsWith("_vigil")?3:clip.EndsWith("_ribbon")?2:1);
     }
     private void Recalled(){
         if(!_arrived||_won||_disposed||!IsActor()||_creature.IsDead||_creature.CurrentHp<=0)return;
         _lostHp=true;
-        if(_solo)Edition.Remember(_runSeed);
+        if(_solo&&Plan.EnableHomecoming&&Plan.EnablePromiseEnding)Edition.Remember(_runSeed);
         HideMoment("rp_fall");HideMoment("rp_fall_shadow");
         Rest(9f);
         if(!Plan.EnableRecall)return;
@@ -129,6 +129,7 @@ internal sealed partial class PowerVisualContext
         ShowMoment("rp_rewind",true);
         var stage=ShowMoment("rp_reach",true);
         var spark=ShowMoment("rp_catch");
+        if(_riseFrame==Engine.GetProcessFrames()&&_rise!=null)spark?.Call("n1_last_stand");
         if(stage!=null&&_solo&&Plan.EnableEmaEffects&&Duet.Partner!=null)
         {
             var partner=Duet.Companion(stage,"catch",.164f,false,new Vector2(-208,3));
@@ -153,16 +154,16 @@ internal sealed partial class PowerVisualContext
             GD.Print("[Reprise] Final stroke at "+_lastCut.Value);
         }
     }
-    private bool FinishReprise(CombatRoom room){
+    private bool FinishReprise(bool boss,bool solo){
         StopGestures();HideMoment("rp_bastion");
         Duet.Try("coda",()=>Edition.EndMusic(Sprite));
-        bool finish=Plan.EnableBossFinish&&room.RoomType==RoomType.Boss;
+        bool finish=Plan.EnableBossFinish&&boss;
         bool perfect=_arrived&&!_lostHp&&Plan.EnablePerfectVictory;
         if(!Plan.EnableCurtainCall||(!perfect&&!finish))return false;
         _animator.SetTrigger(finish?"Reprise_triumph":"Reprise_smile");
         ShowMoment("rp_win",false,finish?2:1,perfect);
         var stage=ShowMoment("rp_garden",true,finish?2:1,perfect);
-        if(stage!=null&&Duet.Partner!=null&&Plan.EnableEmaEffects&&room.CombatState.Players.Count==1){
+        if(stage!=null&&Duet.Partner!=null&&Plan.EnableEmaEffects&&solo){
             var partner=Duet.Companion(stage,perfect?"rush":"together_loop",.134f,!perfect,new Vector2(-160,1));
             partner.Call("set_time_scale",Math.Min(SignatureMoves.Rate,2f));
             stage.Call("reunion",partner);
@@ -173,7 +174,7 @@ internal sealed partial class PowerVisualContext
     private void Wardrobe(){
         if(!_arrived||!_opened||!Alive()||_disposed)return;
         bool present=!_won&&!_stopped&&!_creature.IsDead;
-        bool witch=_demon&&present&&Plan.EnableWitchRegalia;
+        bool witch=_demon&&present&&Plan.EnableAmbientEffects&&Plan.EnableWitchRegalia;
         void Retain(string key,bool on,bool behind) {
             if(!on){HideMoment(key);return;}
             if(_overlays.TryGetValue(key,out var n)&&Showable(n))return;
@@ -181,7 +182,8 @@ internal sealed partial class PowerVisualContext
         }
         Retain("rp_aura",witch,true);
         Retain("rp_gaze",witch,false);
-        Retain("rp_bastion",present&&Plan.EnableBastion&&PowerMoves.Effects&&_creature.GetPowerAmount<BarricadePower>()>0,true);
+        Retain("rp_bastion",present&&Plan.Wards&&PowerMoves.Effects&&_creature.GetPowerAmount<BarricadePower>()>0,true);
+        RefreshMotifs();
         if(_overlays.TryGetValue("rp_bastion",out var panel)&&Showable(panel))panel.Call("fortify",_creature.Block);
         if(_solo){
             if(present)Edition.Music(Sprite,_boss,_demon);
@@ -189,6 +191,7 @@ internal sealed partial class PowerVisualContext
         }
     }
     private void BlockUpdated(int oldBlock,int newBlock)=>Duet.Try("wall",()=>{
+        if(newBlock==0&&oldBlock>0)_guardLostOn=Engine.GetProcessFrames();
         if(_overlays.TryGetValue("rp_bastion",out var layer)&&Showable(layer))layer.Call("fortify",newBlock);
     });
 }

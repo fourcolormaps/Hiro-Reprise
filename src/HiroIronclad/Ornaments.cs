@@ -16,11 +16,12 @@ internal static partial class Edition
     internal static ImageTexture? seal,shield,dial;
     internal static Node2D? Mount(Control host,string key,Texture2D? image=null,int layer=-1){
         string name="Hiro_"+key;
-        if(host.GetNodeOrNull<Node2D>(name) is {} old)return old;
+        if(host.GetNodeOrNull<Node2D>(name) is {} old)return old.HasMeta("hiro_duet")?old:null;
         var fx=Duet.NewLayer(name);
         if(fx==null)return null;
         try{
             host.AddChild(fx);
+            if(!fx.HasMethod("ornament")){fx.QueueFree();return null;}
             if(layer>=0&&layer<host.GetChildCount())host.MoveChild(fx,layer);
             fx.TextureFilter=CanvasItem.TextureFilterEnum.LinearWithMipmaps;
             fx.Call("ornament",key,(Variant)image!,Opt.EffectTier);
@@ -29,7 +30,9 @@ internal static partial class Edition
     }
     internal static void Energy(NEnergyCounter view,Player player)
     {
-        if(!Opt.EnableEnergyClock||player?.Character is not Ironclad||!LocalContext.IsMe(player))return;
+        if(player?.Character is not Ironclad||!LocalContext.IsMe(player))return;
+        WatchHud(view);
+        if(!Opt.EnableEnergyClock)return;
         var label=view.GetNodeOrNull<Control>("Label");
         var old=view.GetNodeOrNull<Control>("%Layers");
         dial??=Texture("dial");
@@ -37,12 +40,15 @@ internal static partial class Edition
         var clock=Mount(view,"dial",dial,label.GetIndex());
         if(clock==null)return;
         clock.Call("energy",pc.Energy,pc.MaxEnergy);
-        old.Hide();
-        foreach(string name in new[]{"%EnergyVfxBack","%EnergyVfxFront"})view.GetNodeOrNull<CanvasItem>(name)?.Hide();
+        Cover(clock,old,"disc",true);
+        Cover(clock,view.GetNodeOrNull<CanvasItem>("%EnergyVfxBack"),"back",true);
+        Cover(clock,view.GetNodeOrNull<CanvasItem>("%EnergyVfxFront"),"front",true);
     }
     internal static void Seal(NEndTurnButton view,CombatState? state)
     {
-        if(!Opt.EnableSealButton||state==null||LocalContext.GetMe(state)?.Character is not Ironclad)return;
+        if(state==null||LocalContext.GetMe(state)?.Character is not Ironclad)return;
+        WatchHud(view);
+        if(!Opt.EnableSealButton)return;
         var holder=view.GetNodeOrNull<Control>("Visuals");
         var label=holder?.GetNodeOrNull<Control>("Label");
         var original=holder?.GetNodeOrNull<TextureRect>("Image");
@@ -54,11 +60,13 @@ internal static partial class Edition
         plate.Call("end_state",original,glow);
         foreach(string key in new[]{"Image","Glow","GlowVfx"})
             if(holder.GetNodeOrNull<CanvasItem>(key) is {} layer)
-                layer.SelfModulate=new Color(1,1,1,0);
+                Cover(plate,layer,key);
     }
     internal static void Frame(NHealthBar bar,Creature? actor)
     {
-        if(!Opt.EnableCrystalHealth||actor?.Player?.Character is not Ironclad||!LocalContext.IsMe(actor)||!bar.IsInsideTree())return;
+        if(actor?.Player?.Character is not Ironclad||!LocalContext.IsMe(actor)||!bar.IsInsideTree())return;
+        WatchHud(bar);
+        if(!Opt.EnableCrystalHealth)return;
         var block=bar.GetNodeOrNull<Control>("%BlockContainer");
         var life=bar.GetNodeOrNull<Control>("%HpBarContainer");
         var label=bar.GetNodeOrNull<Control>("%HpLabel");
@@ -66,20 +74,19 @@ internal static partial class Edition
         var fx=Mount(life,"vines",null,label.GetIndex());
         if(fx==null)return;
         fx.Call("thorn",actor.GetHpPercentRemaining(),actor.Block);
-        if(block.GetNodeOrNull<TextureRect>("BlockIcon") is {} gem&&(shield??=Texture("aegis"))!=null){
-            gem.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;
-            gem.StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered;
-            gem.Texture=shield;
-            gem.TextureFilter=CanvasItem.TextureFilterEnum.LinearWithMipmaps;
+        if(block.GetNodeOrNull<TextureRect>("BlockIcon") is {} gem&&(shield??=Texture("aegis")) is {} stone){
+            CoverGem(fx,gem,stone);
         }
     }
     private static readonly FieldInfo MapState=AccessTools.Field(typeof(NMapScreen),"_runState");
     private static readonly FieldInfo MapNodes=AccessTools.Field(typeof(NMapScreen),"_mapPointDictionary");
     internal static void Route(NMapScreen screen)
     {
-        if(!Opt.EnableRoseRoute||!screen.IsInsideTree()||
+        if(!screen.IsInsideTree()||
             MapState.GetValue(screen) is not RunState run||run.Players.Count!=1||LocalContext.GetMe(run)?.Character is not Ironclad||
             MapNodes.GetValue(screen) is not Dictionary<MapCoord,NMapPoint> dots)return;
+        WatchHud(screen);
+        if(!Opt.EnableRoseRoute)return;
         var trails=screen.GetNodeOrNull<Control>("TheMap/Paths");
         var marker=screen.GetNodeOrNull<NMapMarker>("TheMap/MapMarker");
         if(trails==null||marker==null||(seal??=Texture("seal"))==null)return;
@@ -87,7 +94,7 @@ internal static partial class Edition
         var stamp=Mount(marker,"stamp",seal);
         if(pen==null||stamp==null)return;
         // Keep the native marker and all of its position/flip/visibility tweens.
-        marker.SelfModulate=new Color(1,1,1,0);
+        Cover(stamp,marker,"marker");
         var way=new List<Vector2>();
         foreach(var id in run.VisitedMapCoords){
             if(dots.TryGetValue(id,out var dot)&&GodotObject.IsInstanceValid(dot)&&dot.IsInsideTree())

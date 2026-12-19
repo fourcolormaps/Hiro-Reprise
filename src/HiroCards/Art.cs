@@ -11,6 +11,7 @@ namespace HiroCards;
 
 internal sealed class Options
 {
+    public string CardArtStyle {get;set;} = "Simple";
     public bool Enabled {get;set;} = true;
     public bool DeferToCardPacks {get;set;} = true;
     public bool SpecialFrames {get;set;} = true;
@@ -20,19 +21,55 @@ internal sealed class Options
 internal sealed record LineHints(int[]? Base = null, int[]? Up = null);
 internal sealed record Entry(string Frame, float Down, string? Special = null, LineHints? Zhs = null);
 
-internal static class Catalog
+internal static partial class Catalog
 {
     internal static readonly string Root=Path.GetDirectoryName(typeof(Init).Assembly.Location)!;
     internal static readonly Options Settings=Read("settings.json",new Options());
     private static readonly Dictionary<string,Entry> All=Read("cards.json",new Dictionary<string,Entry>());
     private static readonly Dictionary<string,Texture2D?> Textures=new();
+    // Only our own Simple paintings live here. Never retain all 90 full-size
+    // mip chains merely because the library once visited their page.
+    private const int RecentLimit=16;
+    private static readonly LinkedList<string> RecentArt=new();
+    internal static void RememberPainting(string key){
+        if(RecentArt.First?.Value!=key){
+            RecentArt.Remove(key);
+            RecentArt.AddFirst(key);
+        }
+        TrimPaintings();
+    }
+    internal static void TrimPaintings(){
+        if(stopped||RecentArt.Count<=RecentLimit)return;
+        for(var link=RecentArt.Last;link!=null&&RecentArt.Count>RecentLimit;){
+            var cursor=link;
+            link=link.Previous;
+            var key=cursor.Value;
+            if(!Textures.TryGetValue(key,out var old)||old==null){RecentArt.Remove(cursor);continue;}
+            // Cards visible simultaneously are pinned even above the budget.
+            if(WindowPortrait.InUse(old))continue;
+            RecentArt.Remove(cursor);
+            Textures.Remove(key);
+            old.Dispose();
+        }
+    }
     private sealed record Assets(string Key,Texture2D Rim,Texture2D Paint);
     private static readonly Dictionary<string,Assets?> Resolved=new(StringComparer.Ordinal);
     // Check loaded manifests only. Installed but disabled packs (or a manager on
     // its own) must not switch off Hiro's art. Re-evaluate after startup.
     private static bool? defer;
+    internal static bool CanFollow
+    {
+        get {
+            if (defer is null) FindConflicts();
+            return Settings.Enabled && defer != true;
+        }
+    }
     internal static void FindConflicts(){
-        defer=false;
+        defer=SkinFollow.ManagerBlocksRole();
+        if(defer==true){
+            GD.Print("[HiroCards] Skin Manager disabled the Hiro role. Keeping the selected skin's cards.");
+            return;
+        }
         if(!Settings.Enabled||!Settings.DeferToCardPacks)return;
         foreach(var mod in ModManager.GetLoadedMods()){
             var m=mod.manifest;
@@ -66,35 +103,40 @@ internal static class Catalog
     {
         if(stopped)return;
         stopped=true;
-        Thumbnails.Close();Resolved.Clear();
+        Thumbnails.Close();Resolved.Clear(); WindowPortrait.Clear();
         foreach(var pair in Views)pair.Value.Unload();
-        Views.Clear();
+        Views.Clear(); Tracked.Clear(); Samples.Clear();
         foreach(var item in Details)item.Texture.Dispose();
         Details.Clear();
         foreach(var item in Textures.Values)item?.Dispose();
-        Textures.Clear();
+        Textures.Clear();RecentArt.Clear();
         Gilt.Shader.Dispose();
     }
-    internal static Texture2D? Load(string relative, int maxWidth, bool cache=true)
+    internal static Texture2D? Load(string relative, int maxWidth, bool cache=true, bool landscape=false, bool hand=false)
     {
-        if(cache&&Textures.TryGetValue(relative,out var previous))return previous;
+        var key=hand?"hand:"+relative:relative;
+        if(cache&&Textures.TryGetValue(key,out var previous))return previous;
         Texture2D? result=null;
         try{
             var path=Path.Combine(Root,relative);
-            var packed=cache&&File.Exists(path)?Thumbnails.Open(path,maxWidth):null;
+            var packed=cache&&(!landscape||hand)&&File.Exists(path)?Thumbnails.Open(path,maxWidth,hand):null;
             using var im=packed??new Image();
-            if((packed!=null||File.Exists(path)&&im.Load(path)==Error.Ok)&&!im.IsEmpty()&&im.GetWidth()<im.GetHeight()){
+            if((packed!=null||File.Exists(path)&&im.Load(path)==Error.Ok)&&!im.IsEmpty()&&
+                (landscape ? im.GetWidth()>im.GetHeight() : im.GetWidth()<im.GetHeight())){
                 if(im.GetWidth()>maxWidth){
                     int height=(int)Math.Round((double)maxWidth*im.GetHeight()/im.GetWidth());
                     im.Resize(maxWidth,height,Image.Interpolation.Bilinear);
                 }
                 im.GenerateMipmaps();
-                result=ImageTexture.CreateFromImage(im);
+                var texture=ImageTexture.CreateFromImage(im);
+                // Keep the layout size native even in a full-bleed ancient frame.
+                if(hand&&packed!=null)texture.SetSizeOverride(im.GetSize()*2);
+                result=texture;
             }
         }
         catch(Exception ex){GD.PushWarning($"[HiroCards] {ex.Message}");}
         if(result==null)GD.PushWarning($"[HiroCards] No valid {relative}. Keeping original.");
-        if(cache)Textures[relative]=result;
+        if(cache)Textures[key]=result;
         return result;
     }
     internal static Texture2D? Detail(string id)
@@ -103,7 +145,8 @@ internal static class Catalog
             if(link.Value.Id!=id)continue;
             Details.Remove(link);Details.AddFirst(link);return link.Value.Texture;
         }
-        var tex=Load(ArtPath(id),1060,false);
+        var chosen=ArtPath(id);
+        var tex=Load(chosen,1060,false)??(chosen!=SoloPath(id)?Load(SoloPath(id),1060,false):null);
         if(tex!=null){
             Details.AddFirst((id,tex));
             if(Details.Count>4){
@@ -113,41 +156,140 @@ internal static class Catalog
         }
         return tex;
     }
-    internal static string ArtPath(string key) => Path.Combine("art",key.ToLowerInvariant()+".png");
+    internal static string PortraitPath(string key) => Path.Combine("art",key.ToLowerInvariant()+".png");
+    // The public loose folder is unambiguous to Skin Changer. Full-card
+    // paintings have names outside the card ID namespace, with their own cache.
+    internal static string SoloPath(string key) => Path.Combine("classic","hiro."+key.ToLowerInvariant()+".png");
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static string ArtPath(string key) => Duos.TryGetValue(key,out var painting)?painting:SoloPath(key);
     internal static void Refresh(NCard view,bool inspect=false)
     {
         if(stopped||!view.IsNodeReady())return;
         Views.TryGetValue(view,out Face? face);
         try{
             if(defer is null)FindConflicts();
-            if(!Settings.Enabled || defer==true || view.Visibility!=ModelVisibility.Visible || view.Model is not { } model ||
-                !All.TryGetValue(model.Id.Entry,out Entry? spec) || Excluded.Contains(model.Id.Entry) || model.Id.Category!="CARD")
-            { face?.Release(); return; }
+            if(view.Visibility!=ModelVisibility.Visible || view.Model is not { } model ||
+                model.Id.Category!="CARD" || !All.TryGetValue(model.Id.Entry,out Entry? spec))
+            { Forget(view); return; }
             string id=model.Id.Entry;
-            // One resolve per ID, not per damage/energy refresh. The paired
-            // illustration selection is fixed for a run of the application.
+            bool sample=Samples.TryGetValue(view,out var sampleStyle);
+            if(!sample){
+                Tracked.GetValue(view,static _=>new Present()).Inspect=inspect;
+                if(!Settings.Enabled||defer==true||Excluded.Contains(id)||Style=="Vanilla"||!SkinFollow.UseFrame(model))
+                { Release(view); return; }
+            }
+            var style=sample?sampleStyle:Style;
+            if(style=="Vanilla"){Release(view);return;}
+            if(!watching&&view.IsInsideTree()){
+                view.GetTree().Root.TreeExiting+=Shutdown;
+                watching=true;
+            }
+            if(style=="Simple"){
+                face?.Release();
+                if(PortraitLayout.TryGet(id,out var fit))WindowPortrait.Show(view,id,fit,inspect);
+                else WindowPortrait.Release(view);
+                return;
+            }
+            WindowPortrait.Release(view);
+            // Cache the frame and small full-card image until the next artwork change.
             if(!Resolved.TryGetValue(id,out var image)){
                 var baseFrame=spec.Frame;
                 if(baseFrame is not ("A" or "B" or "D")){face?.Release();return;}
                 var key=Settings.SpecialFrames&&spec.Special!=null&&Path.GetFileName(spec.Special)==spec.Special?spec.Special:baseFrame;
                 var rim=Load(Path.Combine("frames",key+".png"),1060)??Load(Path.Combine("frames",baseFrame+".png"),1060);
-                var art=Load(ArtPath(id),420);
+                var chosen=ArtPath(id);
+                var art=Load(chosen,420)??(chosen!=SoloPath(id)?Load(SoloPath(id),420):null);
                 Resolved[id]=image=art==null||rim==null?null:new Assets(key,rim,art);
             }
             if(image==null){face?.Release();return;}
-            if(!watching&&view.IsInsideTree()){
-                view.GetTree().Root.TreeExiting+=Shutdown;
-                watching=true;
-            }
             face??=Views.GetValue(view,x=>new Face(x));
             face.Show(id,spec,image.Key,image.Rim,image.Paint,inspect,model.IsUpgraded);
         }
         catch(Exception e){
-            face?.Release();
+            Release(view);
             GD.PushWarning("[HiroCards] Original card kept: "+e.Message);
         }
     }
-    internal static void Release(NCard row){if(Views.TryGetValue(row,out var face))face.Release();}
+    internal static void Release(NCard row){
+        WindowPortrait.Release(row);
+        if(Views.TryGetValue(row,out var face))face.Release();
+    }
+}
+
+// Match the approved crops inside the game's normal 250 x 190 portrait.
+// Keep the model, frame, title and type plaque completely native. Track the
+// initial transform so updates never compound, even while a card is upgraded.
+internal sealed class WindowPortrait
+{
+    static readonly ConditionalWeakTable<NCard,WindowPortrait> Active=new();
+    readonly TextureRect node;
+    readonly Vector2 position,scale;
+    readonly TextureRect.ExpandModeEnum expand;
+    readonly TextureRect.StretchModeEnum stretch;
+    readonly CanvasItem.TextureFilterEnum filter;
+    Texture2D? original, applied;
+    bool detailed;
+
+    WindowPortrait(TextureRect target){
+        node=target;
+        position=node.Position; scale=node.Scale;
+        expand=node.ExpandMode; stretch=node.StretchMode; filter=node.TextureFilter;
+    }
+    internal static void Show(NCard card,string id,Vector4 fit,bool inspect){
+        bool ancient=PortraitLayout.IsAncient(id);
+        var n=card.GetNode<TextureRect>(ancient?"%AncientPortrait":"%Portrait");
+        if(Active.TryGetValue(card,out var old)&&old.node!=n)Release(card);
+        var state=Active.GetValue(card,_=>new WindowPortrait(n));
+        if(n.Texture!=state.applied)state.original=n.Texture;
+        // Use a mipmapped copy for the hand. Skin Changer reads the same PNGs
+        // for the inspector and when a card moves to the play queue.
+        var path=Catalog.PortraitPath(id);
+        // The inspector may refresh again before the card is recycled. Never
+        // demote a detailed view to the hand size during this interval.
+        state.detailed|=inspect;
+        bool hand=!state.detailed;
+        var tex=Catalog.Load(path,ancient?1060:1448,landscape:!ancient,hand:hand);
+        if(tex==null){ Release(card);return; }
+        state.applied=tex;
+        Catalog.RememberPainting(hand?"hand:"+path:path);
+        if(ancient){
+            // Leave the game's full-bleed canvas mask, ancient frame, gradient,
+            // banner, plaque and their transforms entirely under NCard's control.
+            n.TextureFilter=CanvasItem.TextureFilterEnum.LinearWithMipmaps;
+            n.Texture=tex;
+            return;
+        }
+        var factor=new Vector2(fit.X,fit.Y);
+        var offset=new Vector2(fit.Z,fit.W);
+        n.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;
+        n.StretchMode=factor==Vector2.One?TextureRect.StretchModeEnum.KeepAspectCovered:TextureRect.StretchModeEnum.Scale;
+        n.TextureFilter=CanvasItem.TextureFilterEnum.LinearWithMipmaps;
+        n.Scale=state.scale*factor;
+        n.Position=state.position+offset-n.PivotOffset*(state.scale-n.Scale);
+        n.Texture=tex;
+    }
+    internal static void RestoreVisible(NCard card,TextureRect target){
+        if(Active.TryGetValue(card,out var s)&&s.node==target&&s.applied!=null&&
+            GodotObject.IsInstanceValid(s.applied))target.Texture=s.applied;
+    }
+    internal static bool InUse(Texture2D tex){
+        foreach(var pair in Active){
+            var s=pair.Value;
+            if((s.applied==tex||s.original==tex)&&GodotObject.IsInstanceValid(s.node))return true;
+        }
+        return false;
+    }
+    internal static void Release(NCard card){
+        if(!Active.TryGetValue(card,out var state))return;
+        Active.Remove(card);
+        var n=state.node;
+        if(!GodotObject.IsInstanceValid(n))return;
+        if(n.Texture==state.applied && (state.original==null||GodotObject.IsInstanceValid(state.original)))n.Texture=state.original;
+        n.Scale=state.scale;n.Position=state.position;
+        n.ExpandMode=state.expand;n.StretchMode=state.stretch;n.TextureFilter=state.filter;
+        Catalog.TrimPaintings();
+    }
+    internal static void Clear()=>Active.Clear();
 }
 
 internal sealed class Face

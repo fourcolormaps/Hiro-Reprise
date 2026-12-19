@@ -29,6 +29,17 @@ internal static class PackChecks
         ScriptPack.Rebuild(original, identity, new Dictionary<string, byte[]>());
         if (!original.AsSpan().SequenceEqual(identity.ToArray()))
             throw new InvalidDataException("An unchanged PCK failed to round-trip.");
+        var reserved = Fixture(extra: 32);
+        using var roundTrip = new MemoryStream();
+        ScriptPack.Rebuild(reserved, roundTrip, new Dictionary<string, byte[]> { ["a.gd"] = [1] });
+        if (!reserved.AsSpan().SequenceEqual(roundTrip.ToArray()))
+            throw new InvalidDataException("Extra PCK padding was lost.");
+        using var longer = new MemoryStream();
+        ScriptPack.Rebuild(reserved, longer, patch);
+        var shifted = longer.ToArray();
+        if (BitConverter.ToInt64(shifted, 32) != 256 || shifted[224] != 2)
+            throw new InvalidDataException("PCK padding lost after script growth.");
+
         original[128] ^= 1;
         try
         {
@@ -37,7 +48,7 @@ internal static class PackChecks
         }
         catch (InvalidDataException)
         {
-            Console.WriteLine("PCK tests passed: byte round-trip, size change and damaged input.");
+            Console.WriteLine("PCK tests passed: byte round-trip, padding, size change and damaged input.");
             return;
         }
         throw new InvalidDataException("Corrupt PCK entry was accepted.");
@@ -51,25 +62,25 @@ internal static class PackChecks
             throw new InvalidDataException($"Incorrect rebuilt PCK directory entry: {name}");
     }
 
-    private static byte[] Fixture()
+    private static byte[] Fixture(int extra = 0)
     {
         using var stream = new MemoryStream();
         using var w = new BinaryWriter(stream);
         w.Write("GDPC"u8);
         foreach (int field in new[] { 3, 4, 5, 1, 2 }) w.Write(field);
         w.Write(128L);
-        w.Write(192L);
+        w.Write(192L + extra);
         stream.Position = 128;
         w.Write((byte)1);
-        stream.Position = 160;
+        stream.Position = 160 + extra;
         w.Write((byte)2);
-        stream.Position = 192;
+        stream.Position = 192 + extra;
         w.Write(2);
         for (int i = 0; i < 2; i++)
         {
             w.Write(4);
             w.Write(Encoding.ASCII.GetBytes(i == 0 ? "a.gd" : "b.gd"));
-            w.Write(32L * i);
+            w.Write((32L + extra) * i);
             w.Write(1L);
             w.Write(MD5.HashData(new byte[] { (byte)(i + 1) }));
             w.Write(0);

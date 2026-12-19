@@ -16,13 +16,14 @@ internal static partial class SignatureEffects
         float end,bool upgraded,Control? aim,int index)
     {
         var room=NCombatRoom.Instance;
-        if(_powerScript==null || room==null || !actor.IsLive || rate>2 || !PowerMoves.Effects)return null;
+        if(_powerScript==null || room==null || !actor.IsLive || !PowerMoves.Effects)return null;
         if(_powerScript.New().AsGodotObject() is not Node2D fx)return null;
         try
         {
             fx.Name="HiroPower"+layer+fx.GetInstanceId();
             fx.SetMeta("hiro_signature_effect",true);
             fx.SetMeta("hiro_power",layer+"/"+key);
+            Stamp(fx,layer=="echo"?"echo":"power");
             fx.Call("configure_power",actor.Sprite,key,layer,Skin(actor),rate,cue,end,upgraded,
                 aim==null?default(Variant):(Variant)aim,index);
             if(layer=="back")
@@ -42,12 +43,16 @@ internal static partial class SignatureEffects
 
     internal static Node2D? Power(PowerVisualContext actor,CastBeat beat,CardPlay play,float rate)
     {
-        if(!PowerMoves.Effects || rate>2)return null;
+        if(!PowerMoves.Effects)return null;
         var hero=PowerLayer(actor,beat.Phase,"cast",rate,beat.Cue,beat.End,play.Card.IsUpgraded,null,0);
         if(hero==null)return null;
+        actor.FrameLight(hero,play.Card.Id.Entry,Skin(actor),"power",null,default,0,0);
         actor.RememberPowerCast(hero,play);
         if(beat.Phase is "power_mantle" or "power_inferno" or "power_embrace" or "power_crown" or "power_stone" or "power_anchor" or "power_inflame" or "power_bastion")
-            PowerLayer(actor,beat.Phase,"back",rate,beat.Cue,beat.End,play.Card.IsUpgraded,null,0);
+        {
+            var backdrop=PowerLayer(actor,beat.Phase,"back",rate,beat.Cue,beat.End,play.Card.IsUpgraded,null,0);
+            if(backdrop!=null)actor.FrameLight(backdrop,play.Card.Id.Entry,Skin(actor),"back",null,default,0,0);
+        }
         return hero;
     }
 
@@ -125,6 +130,7 @@ internal sealed partial class PowerVisualContext
             if(_responses.Count >= (rate>1?8:12))return false;
             var fx=SignatureEffects.Reaction(this,key,rate,target,card,index);
             if(fx==null)return false;
+            EaseResponse(fx,target);
             _responses.Add((key,target,fx,Engine.GetProcessFrames()));
             return true;
         }

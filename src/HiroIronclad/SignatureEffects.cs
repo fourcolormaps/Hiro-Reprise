@@ -24,24 +24,40 @@ internal static partial class SignatureEffects
     internal static GDScript LoadScript(string name) =>
         UserFiles.Store.Load<GDScript>("fx/"+name+".gd")
         ?? throw new FileNotFoundException("Missing effect in HiroIronclad.pck", name);
-    internal static void Init()
+    // Warm only enabled renderers, once on entry or when opting in. Free the
+    // temporary node synchronously. It never joins the scene or receives ticks.
+    internal static void Warm(GDScript? script,bool dust=false)
     {
-        // The album can be opened even with all effects disabled. Game hooks
-        // consult the current preferences at cast, hit and response time.
-        try{_script=LoadScript("Combat");}
-        catch(Exception e){ Warn(e); }
-        if(_script!=null)
-        {
-            try{_powerScript=LoadScript("Powers");}
-            catch(Exception e){Warn(e);}
-        }
-        try{_ribbons=LoadScript("CutIn");}
-        catch(Exception e){Warn(e);return;}
+        if(script?.New().AsGodotObject() is not Node node)return;
+        try{if(node.HasMethod("prepare_ink"))node.Call("prepare_ink",dust);}
+        finally{node.Free();}
+    }
+    internal static void Init(PowerVisualSettings? former=null)
+    {
+        var opts=Duet.Settings;
+        if(!opts.HasCards)_script=null;
+        else try{
+            bool cold=_script==null;
+            _script??=LoadScript("Combat");
+            if(cold||former?.AttackLight!=opts.AttackLight)Warm(_script,opts.AttackLight);
+        }catch(Exception e){Warn(e);}
+        if(!opts.PowerLight)_powerScript=null;
+        else if(_powerScript==null)try{
+            _powerScript=LoadScript("Powers");Warm(_powerScript);
+        }catch(Exception e){Warn(e);}
+        if(!opts.AnyCut)_ribbons=null;
+        else try{_ribbons??=LoadScript("CutIn");}catch(Exception e){Warn(e);}
         foreach(string kind in new[]{"Attack","Skill","Power"})
         {
+            string family=kind.ToLowerInvariant();
+            if(_ribbons==null||!opts.AllowsCut(family)){
+                // The native node owns its own reference until queue_free runs.
+                if(Portraits.Remove(family,out var gone))gone.Dispose();
+                continue;
+            }
+            if(Portraits.ContainsKey(family))continue;
             try
             {
-                string family=kind.ToLowerInvariant();
                 using var image=Open(kind+"Portrait.png");
                 byte[] png=new byte[image.Length];image.ReadExactly(png);
                 using var decoded=new Image();
@@ -52,25 +68,52 @@ internal static partial class SignatureEffects
             catch(Exception e){ Warn(e); }
         }
     }
-    private static bool Allowed(string kind)
+    internal static void Stamp(Node2D fx,string kind)
     {
-        var opts=PowerVisualSystem.Settings;
-        return kind switch { "skill"=>opts.EnableSkillCutIns && opts.EnableSkillMoves,
-           "attack"=>opts.EnableAttackCutIns, "power"=>opts.EnablePowerCutIns,_=>false };
+        fx.AddToGroup("hiro_local_presentation");
+        fx.SetMeta("hiro_local_kind",kind);
+        fx.Set("extra_sparks",Duet.Settings.EnableFlashes);
     }
-    private static string Skin(PowerVisualContext actor) =>
+    internal static void Resync()
+    {
+        if(Engine.GetMainLoop() is not SceneTree tree)return;
+        var s=Duet.Settings;
+        foreach(var item in tree.GetNodesInGroup("hiro_local_presentation")){
+            if(item is not Node2D fx||!GodotObject.IsInstanceValid(fx)||fx.IsQueuedForDeletion()||
+                !fx.HasMeta("hiro_local_kind"))continue;
+            string kind=fx.GetMeta("hiro_local_kind").AsString();
+            bool keep=kind switch{
+                "echo"=>s.PowerLight&&s.EnablePowerResponses,
+                "cut-attack"=>s.AllowsCut("attack"),"cut-power"=>s.AllowsCut("power"),
+                "cut-skill"=>s.AllowsCut("skill"),_=>s.AllowsInk(kind)};
+            if(!keep){
+                fx.ProcessMode=Node.ProcessModeEnum.Disabled;
+                fx.QueueFree();
+                continue;
+            }
+            fx.Set("extra_sparks",s.EnableFlashes);
+            if(kind is "hit" or "edge" or "spent" or "gather"){
+                if(!s.EnableAfterimages)fx.Set("echoes",false);
+            }
+        }
+        if(!s.AttackLight||!s.EnableAfterimages)
+            foreach(var ghost in tree.GetNodesInGroup("hiro_attack_ghosts"))
+                if(GodotObject.IsInstanceValid(ghost)&&!ghost.IsQueuedForDeletion())ghost.QueueFree();
+    }
+    internal static string Skin(PowerVisualContext actor) =>
         actor.Mode is HiroVisualState.WitchForm or HiroVisualState.WitchTransformation ? "witch" :
         actor.Mode==HiroVisualState.Strengthened ? "strength" : "default";
     private static Node2D? Create(PowerVisualContext actor,string art,string phase,int beat,float speed,
         bool impact, Vector2 center,Vector2 foot,float width)
     {
-        if(_script is null || !actor.IsLive)return null;
+        if(_script is null || !actor.IsLive || !Duet.Settings.AttackLight)return null;
         var fx=_script.New().AsGodotObject() as Node2D;
         if(fx==null)return null;
         try
         {
             fx.Name=(impact ? "HiroImpact" : "HiroRelease")+fx.GetInstanceId();
             fx.SetMeta("hiro_signature_effect",true);
+            Stamp(fx,impact?"hit":"edge");
             fx.Call("configure",actor.Sprite,art,phase,beat,Skin(actor),speed,impact,center,foot,width,
                 PowerVisualSystem.Settings.EnableAfterimages);
             fx.Set("reprise_grade",Duet.Settings.EffectTier);
@@ -92,16 +135,17 @@ internal static partial class SignatureEffects
         return Create(actor,art,phase,beat,speed,true,hit.GetCenter(),
             new Vector2(hit.GetCenter().X,hit.End.Y),hit.Size.X);
     }
-    internal static Node2D? Skill(PowerVisualContext actor,CastBeat beat,CardPlay play,float speed)
+    internal static Node2D? Skill(PowerVisualContext actor,CastBeat beat,CardPlay play,float speed,int n)
     {
         var room=NCombatRoom.Instance;
-        if(_script==null||room==null||!actor.IsLive)return null;
+        if(_script==null||room==null||!actor.IsLive||!Duet.Settings.SkillLight)return null;
         var fx=_script.New().AsGodotObject() as Node2D;
         if(fx==null)return null;
         try
         {
             fx.Name="HiroSkill"+fx.GetInstanceId();
             fx.SetMeta("hiro_signature_effect",true);
+            Stamp(fx,"spell");
             var victim=play.Target!=null && !play.Target.IsDead ? room.GetCreatureNode(play.Target) : null;
             var hit=victim?.Hitbox;
             int cards=0;
@@ -110,6 +154,7 @@ internal static partial class SignatureEffects
             fx.Call("configure_skill",actor.Sprite,beat.Phase,Skin(actor),speed,beat.Cue,beat.End,
                 play.Card.IsUpgraded,hit==null?default(Variant):(Variant)hit,Math.Min(cards,8));
             fx.Set("reprise_grade",Duet.Settings.EffectTier);
+            Illuminate(actor,fx,play.Card,"spell",play.Target,speed,beat.Cue,0,n);
             room.CombatVfxContainer.AddChild(fx);
             return fx;
         }
@@ -123,8 +168,8 @@ internal static partial class SignatureEffects
         try
         {
             var opts=PowerVisualSystem.Settings;
-            if(_ribbons==null || !opts.EnableSignatureMoves || !opts.EnableCutIns || !opts.EnableCardEffects ||
-               speed>2 || (speed>1 && !opts.EnableFastCutIns) || !Allowed(kind) ||
+            if(_ribbons==null || !opts.AllowsCut(kind) ||
+               speed>2 || (speed>1 && !opts.EnableFastCutIns) ||
                !Portraits.TryGetValue(kind,out var image) || !actor.IsLive || !actor.Mine)return;
             var room=NCombatRoom.Instance;
             if(room==null|| !actor.MayShowPanel(kind))return;
@@ -133,6 +178,7 @@ internal static partial class SignatureEffects
             {
                 fx.Name="HiroCutIn"+fx.GetInstanceId();
                 fx.SetMeta("hiro_cut_in",true);
+                Stamp(fx,"cut-"+kind);
                 fx.Call("configure",actor.Sprite,kind,image,speed>1 ? 1.42f : 1f);
                 room.CombatVfxContainer.AddChild(fx);
                 actor.RegisterPanel(kind,fx,speed>1);
