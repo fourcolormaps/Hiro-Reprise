@@ -19,7 +19,7 @@ static void CheckBaseline(IReadOnlyDictionary<string, byte[]> scripts)
         using var doc = JsonDocument.Parse(bytes);
         var mod = doc.RootElement;
         if (mod.GetProperty("id").GetString() != name.Split('/')[0] ||
-            mod.GetProperty("version").GetString() != "2.0.0" || mod.GetProperty("affects_gameplay").GetBoolean())
+            mod.GetProperty("version").GetString() != "2.0.1" || mod.GetProperty("min_game_version").GetString() != "0.111.1" || mod.GetProperty("affects_gameplay").GetBoolean())
             throw new InvalidDataException($"Unexpected visual mod identifier or flags: {name}");
         Console.WriteLine($"{mod.GetProperty("id")} {mod.GetProperty("version")}");
     }

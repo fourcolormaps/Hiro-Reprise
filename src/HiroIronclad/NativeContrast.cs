@@ -252,6 +252,9 @@ internal static class NativeContrast
                 var target=AccessTools.GetDeclaredMethods(host).SingleOrDefault(method=>
                     method.IsStatic&&method.Name==name&&
                     method.GetParameters().Select(p=>p.ParameterType.Name).SequenceEqual(types));
+                // The public overlay commands have no trailing beta option.
+                if(target==null && host==typeof(VfxCmd) && types is ["Creature","String","Boolean"])
+                    target=host.GetMethod(name,[typeof(Creature),typeof(string)]);
                 if(target==null)throw new MissingMethodException(host.Name,name);
                 harmony.Patch(target,postfix:new HarmonyMethod(typeof(NativeContrast),post));
             }

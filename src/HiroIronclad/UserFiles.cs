@@ -1,4 +1,4 @@
-using MegaCrit.Sts2.Core.Modding;
+using Hiro.Compatibility;
 
 namespace HiroIronclad;
 
@@ -7,7 +7,8 @@ namespace HiroIronclad;
 internal static class UserFiles
 {
     internal const string Preferences="visual-settings.json";
-    internal static ModStorage Store => ModStorage.For("HiroIronclad");
+    private static readonly Lazy<AccountFiles> files=new(()=>new("HiroIronclad"));
+    internal static AccountFiles Store => files.Value;
     internal static string? ReadPreferences()
     {
         var store=Store;

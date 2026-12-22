@@ -1205,6 +1205,12 @@ func fit_painting():
     var pic:Control=get_parent()
     var frame:Control=pic.get_parent()
     var box=frame.get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
+    if scene=="salon":
+        # Retain both faces. Extra width runs off the left, extra height
+        # below the buttons. Keep the particles in the same painted frame.
+        var framed=Vector2(maxf(box.size.x,box.size.y*1.62),maxf(box.size.y,box.size.x/1.94))
+        box.position.x=box.end.x-framed.x
+        box.size=framed
     if pic.position.distance_squared_to(box.position)>.002:pic.position=box.position
     if pic.size.distance_squared_to(box.size)>.002:pic.size=box.size
 func panorama():

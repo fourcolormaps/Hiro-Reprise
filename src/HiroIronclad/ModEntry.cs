@@ -59,6 +59,7 @@ public static class ModEntry
                     GD.PushWarning("[HiroIronclad] Skipping visual hook "+type.Name+": "+error.GetBaseException().Message);
                 }
             }
+            ExtraSelections.Attach(visuals);
             _initialized=true;
             FirstCast.Prepare(PowerVisualSystem.Settings);
             Duet.Try("contrast",()=>NativeContrast.Attach(visuals));
@@ -66,7 +67,7 @@ public static class ModEntry
             Duet.Try("relic thumbnails",RelicThumbnails.Attach);
             Duet.HookCards();
             Callable.From(Duet.HookCards).CallDeferred();
-            GD.Print("[HiroIronclad] 03B Aster 2.0.0 / 3 forms, 90 card effects, 48 dedicated moves and four shared moves ready. Native animator retained.");
+            GD.Print("[HiroIronclad] 03B Aster 2.0.1 / 3 forms, 90 card effects, 48 dedicated moves and four shared moves ready. Native animator retained.");
             GD.Print("[HiroIronclad] Skill/Power card cast trigger enabled for Hiro visuals.");
             GD.Print("[HiroIronclad] Health visual hooks enabled: 25% fatigue / 10% critical.");
         }

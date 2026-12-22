@@ -2,7 +2,7 @@
 
 [项目首页](../README.md)　·　[代码导览](ARCHITECTURE.md)　·　[English](README.en.md)
 
-对应 `HiroIronclad 2.0.0` 和 `HiroCards 2.0.0`。Steam 工坊与 GitHub 分开更新。若工坊仍为旧版，可先执行前两步。完整重建需要匹配的 2.0.0 素材。以下命令在仓库根目录的 PowerShell 7 中执行。
+对应 `HiroIronclad 2.0.1` 和 `HiroCards 2.0.1`。Steam 工坊与 GitHub 分开更新。若工坊仍为旧版，可先执行前两步。完整重建需要匹配的 2.0.0 或 2.0.1 素材。以下命令在仓库根目录的 PowerShell 7 中执行。
 
 | 目标 | 本机需要准备什么 | 结果 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | 完整重建 | 另备对应版本的本机工坊文件 | 生成独立的 `content` 目录 |
 | 逐个比对 | 上述条件和未改动的发布源码 | 逐个核对 254 份文件的路径与 SHA-256 |
 
-参考环境为 Windows x64、PowerShell 7、.NET SDK 9.0.316 和《杀戮尖塔 2》v0.115.0。`global.json` 选择 9.0 系列 SDK。项目无额外 NuGet 包依赖，构建过程不需要启动游戏、Steam、Spine 或 Godot 编辑器。
+参考环境为 Windows x64、PowerShell 7、.NET SDK 9.0.316 和《杀戮尖塔 2》v0.111.1 或 v0.115.0。`global.json` 选择 9.0 系列 SDK。项目无额外 NuGet 包依赖，构建过程不需要启动游戏、Steam、Spine 或 Godot 编辑器。
 
 ## 1　无游戏环境也能做的检查
 
@@ -60,17 +60,17 @@ $content = Join-Path $apps 'workshop\content\2868840\3856561993'
 
 ## 4　复核输出
 
-[校验表](../reference/workshop.sha256) 记录工坊版 254 份内容文件，包含 252 份模组文件、玩家说明和采样许可。`-VerifyRelease` 检查结果中的文件集合和每份文件的 SHA-256。关键输出可单独比对。
+[校验表](../reference/workshop.sha256) 记录 2.0.1 发布版 254 份内容文件，包含 252 份模组文件、玩家说明和采样许可。`-VerifyRelease` 检查结果中的文件集合和每份文件的 SHA-256。关键输出可单独比对。
 
 | 文件 | SHA-256 |
 | --- | --- |
-| `HiroIronclad.dll` | `1de266f2cbed99798ccf8e12ad06877722870258c2ae7eb6bd029c22b5dfb028` |
-| `HiroCards.dll` | `516296f69797ffc42d4878a771e7ae820e497a74a8791caa747c1f782b938f65` |
-| `HiroIronclad.pck` | `797f7fb26948d7da7447a337a0b7aac2a52c8c9cf5b7636ccf604b3008de38d1` |
+| `HiroIronclad.dll` | `9ffd959a7ec277f559042d64fc7ef31f62d298413973e0b23ab15ef89f6d6e19` |
+| `HiroCards.dll` | `c20f2295db68efa7fb83c981178ab16523d45a6d27b525ba560910619ee67fe9` |
+| `HiroIronclad.pck` | `6ba136bb9fdb0d3ca5faa125a8d91b0099125ff91123c4e8bccf415a704cc1dd` |
 
 ### 构建时读了什么
 
-1. `Workshop.cs` 只处理校验表中的文件。它校验工坊角色 DLL，然后用 `PEReader` 静态读取 3 张内嵌特写和 9 份遗物缩略图缓存，不会载入或执行该程序集。两个 DLL 最终都从源码编译。
+1. `Workshop.cs` 只处理校验表中的文件。它校验工坊角色 DLL，并核对同版本的 PCK。玩家说明从 docs/PLAYER.md 生成。然后用 `PEReader` 静态读取 3 张内嵌特写和 9 份遗物缩略图缓存，不会载入或执行该程序集。两个 DLL 最终都从源码编译。
 2. `ScriptPack.cs` 校验并重写本模组的 PCK。5 份特效脚本及 3 份选人界面文件来自本仓库。原包内其他数据沿用本地版本。不会打开游戏本体的 PCK。
 3. 角色、卡图、音乐等其余输入按清单复制。不会扫描和复制个人偏好文件或其他 Mod。使用本机素材构建不改变[授权范围](../NOTICE.md)。
 

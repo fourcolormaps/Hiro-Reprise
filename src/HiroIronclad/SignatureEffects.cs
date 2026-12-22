@@ -22,7 +22,7 @@ internal static partial class SignatureEffects
     // Each complete script is assembled at build time and shipped as plain
     // GDScript inside the manifest PCK. Never evaluate strings from the runtime.
     internal static GDScript LoadScript(string name) =>
-        UserFiles.Store.Load<GDScript>("fx/"+name+".gd")
+        ResourceLoader.Load<GDScript>("res://HiroIronclad/fx/"+name+".gd")
         ?? throw new FileNotFoundException("Missing effect in HiroIronclad.pck", name);
     // Warm only enabled renderers, once on entry or when opting in. Free the
     // temporary node synchronously. It never joins the scene or receives ticks.

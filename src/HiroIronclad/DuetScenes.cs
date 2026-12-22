@@ -167,7 +167,7 @@ internal static class FlowerGift
             __instance.SetMeta("hiro_gift",true);
     }
 }
-[HarmonyPatch(typeof(NMerchantInventory),nameof(NMerchantInventory.Close))]
+[HarmonyPatch(typeof(NMerchantInventory),"Close",new Type[]{})]
 internal static class LeaveMerchant
 {
     static void Postfix(NMerchantInventory __instance)=>Duet.Try("gift",()=>Duet.LeaveShop(__instance));

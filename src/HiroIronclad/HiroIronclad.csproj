@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>HiroIronclad</AssemblyName>
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <Authors>四色地图和GPT-6.3 Astra</Authors>
     <Company>四色地图和GPT-6.3 Astra</Company>
     <Product>如果再来一次 · HiroIronclad</Product>
@@ -23,5 +23,8 @@
     <Reference Include="sts2"><HintPath>$(GameDataDir)/sts2.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="GodotSharp"><HintPath>$(GameDataDir)/GodotSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(GameDataDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/AccountFiles.cs" Link="AccountFiles.cs" />
   </ItemGroup>
 </Project>

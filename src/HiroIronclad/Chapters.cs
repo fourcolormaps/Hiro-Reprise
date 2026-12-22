@@ -31,6 +31,30 @@ internal static partial class Edition
                 art.AddChild(air);
                 air.Call("chapter",kind,Opt.EffectTier);
             }
+            else if(kind=="salon"){
+                // With ambient effects off there is no weather node to fit the
+                // painting. Match the animated framing on selection and resize.
+                var viewport=parent.GetViewport();
+                void Fit(){
+                    if(!art.IsInsideTree()||art.IsQueuedForDeletion())return;
+                    var pose=parent.GetGlobalTransformWithCanvas();
+                    if(Mathf.IsZeroApprox(pose.Determinant()))return;
+                    var rect=pose.AffineInverse()*viewport.GetVisibleRect();
+                    // Like Together.fit_painting, trim the dark left edge on
+                    // narrow screens and the lower dress on ultrawide screens.
+                    var size=new Vector2(Math.Max(rect.Size.X,rect.Size.Y*1.62f),
+                                         Math.Max(rect.Size.Y,rect.Size.X/1.94f));
+                    art.Position=new Vector2(rect.End.X-size.X,rect.Position.Y);
+                    art.Size=size;
+                }
+                viewport.SizeChanged+=Fit;
+                parent.ItemRectChanged+=Fit;
+                art.TreeExiting+=()=>{
+                    if(GodotObject.IsInstanceValid(viewport))viewport.SizeChanged-=Fit;
+                    if(GodotObject.IsInstanceValid(parent))parent.ItemRectChanged-=Fit;
+                };
+                Fit();
+            }
             else{
                 // Keep a static wallpaper for the lighter modes. The texture
                 // rect follows the parent size with no per-frame canvas.
@@ -66,9 +90,16 @@ internal static partial class Edition
         if(button.Character is not Ironclad||button.IsLocked||button.IsRandom)return;
         var box=screen.GetNodeOrNull<Control>("AnimatedBg");
         if(box==null)return;
-        var throne=box.GetChildren().OfType<Control>().LastOrDefault(q=>!q.IsQueuedForDeletion()&&q.Name.ToString().EndsWith("_bg"));
-        if(throne==null)return;
+        ShowPair(box);
+    }
+
+    // Inspect the scene the game actually mounted. Dread can resolve a
+    // rotating character, and a skin selector may choose a different scene.
+    internal static void ShowPair(Control box){
         if(!Opt.EnableDuoSelect)return;
+        var throne=box.GetChildren().OfType<Control>().LastOrDefault(q=>
+            !q.IsQueuedForDeletion() && q.SceneFilePath==UiVisualAssets.BackgroundPath);
+        if(throne==null)return;
         // The original background node belongs to the game's selection lifecycle.
         // The next selection, unlocked or not, disposes the extra painting with it.
         if(Painting(box,"salon") is {}){
@@ -85,4 +116,26 @@ internal static class RainOnMenu{
 internal static class TwinSelection{
     public static void Postfix(NCharacterSelectScreen __instance,NCharacterSelectButton charSelectButton)
         =>Duet.Try("pair select",()=>Edition.Select(__instance,charSelectButton));
+}
+
+// Both optional screens appeared after v0.111. Keep their types out of the
+// assembly references so the same mod also loads on the public branch.
+internal static class ExtraSelections
+{
+    internal static void Attach(Harmony harmony){
+        var assembly=typeof(NCharacterSelectScreen).Assembly;
+        foreach(var (screen,method) in new[]{
+            ("Dread.NDreadScreen","SetSelectedCharacterVisuals"),
+            ("Blitz.NBlitzScreen","SelectCharacter")}){
+            var type=assembly.GetType("MegaCrit.Sts2.Core.Nodes.Screens."+screen);
+            if(type==null)continue;
+            Duet.Try(screen,()=>harmony.Patch(AccessTools.DeclaredMethod(type,method),
+                postfix:new HarmonyMethod(typeof(ExtraSelections),nameof(AfterBackground))));
+        }
+    }
+
+    // Keep the painting inside the native background container so Dread's
+    // grayscale shader, title, controls and selection lifecycle stay intact.
+    private static void AfterBackground(Control ____bgContainer)=>
+        Duet.Try("paired background",()=>Edition.ShowPair(____bgContainer));
 }

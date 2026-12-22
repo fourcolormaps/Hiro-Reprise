@@ -39,7 +39,7 @@ internal static partial class Duet
         Edition.DirectoryName=folder;
         SyncArt();
         CollectAlternates();
-        GD.Print($"[Duet] 2.0.0 • Ema={Partner!=null}, VFX={Script!=null}, brooch={Icon!=null}, alternates={art.Count}");
+        GD.Print($"[Duet] 2.0.1 • Ema={Partner!=null}, VFX={Script!=null}, brooch={Icon!=null}, alternates={art.Count}");
     }
     static void CollectAlternates()
     {

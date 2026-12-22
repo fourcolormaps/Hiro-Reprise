@@ -68,7 +68,7 @@ internal static partial class Catalog
                 if(changed&&SkinFollow.Linked&&SkinFollow.HiroSelected){
                     var target=card.GetNode<TextureRect>(PortraitLayout.IsAncient(model.Id.Entry)
                         ?"%AncientPortrait":"%Portrait");
-                    target.Texture=pair.Value.Inspect ? model.BigPortrait : model.Portrait;
+                    target.Texture=pair.Value.Inspect ? InspectPortrait(model) : model.Portrait;
                 }
                 Refresh(card,pair.Value.Inspect);
                 updated++;
@@ -76,6 +76,10 @@ internal static partial class Catalog
         }
         GD.Print($"[HiroCards] CardArtStyle={Style}, alternates={Duos.Count}, refreshed={updated}");
     }
+
+    private static readonly Func<CardModel,Texture2D>? large =
+        typeof(CardModel).GetProperty("BigPortrait")?.GetMethod?.CreateDelegate<Func<CardModel,Texture2D>>();
+    private static Texture2D InspectPortrait(CardModel card)=>large?.Invoke(card)??card.Portrait;
 
     // Skin Changer can put its 250px base atlas back on the inspector after
     // the game shows BigPortrait. Restore only this exact fallback, never an
@@ -101,7 +105,7 @@ internal static partial class Catalog
             if(Style!="Vanilla"||!SkinFollow.OriginalSelected(model)||
                !atlas.ResourcePath.StartsWith("res://sts2_skin_runtime/",StringComparison.Ordinal)||
                !atlas.ResourcePath.Contains("_card_base/images/atlases/card_atlas.sprites/ironclad/",StringComparison.Ordinal))return;
-            var big=model.BigPortrait;
+            var big=InspectPortrait(model);
             if(big!=null&&big.GetWidth()>atlas.GetWidth()&&
                big.ResourcePath.StartsWith("res://images/packed/card_portraits/ironclad/",StringComparison.Ordinal))
                 target.Texture=big;

@@ -3,10 +3,10 @@
   "name": "二阶堂希罗 · 铁甲战士卡牌",
   "description": "非官方同人作品 · AI利用。为铁甲战士的 90 张牌提供插画与卡框。搭配希罗角色模块，可在「希罗演出设置」中选择完整版、简洁版或游戏原版，并逐张切换 4 张双人异画。",
   "author": "四色地图和GPT-6.3 Astra",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "has_dll": true,
   "has_pck": false,
   "affects_gameplay": false,
   "dependencies": [],
-  "min_game_version": "0.115.0"
+  "min_game_version": "0.111.1"
 }

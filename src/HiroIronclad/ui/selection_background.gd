@@ -4,6 +4,7 @@ const ART_SIZE=Vector2(6688,3764)
 const CYCLE: float=14.0
 var rig_version: String="seated_v4"
 var screen: Control
+var subview: SubViewport
 var plane: Node2D
 var backdrop: TextureRect
 var parent_pose: Transform2D
@@ -23,7 +24,11 @@ func _ready() -> void:
 
 func build_if_shown() -> void:
     if plane!=null or not is_inside_tree() or is_queued_for_deletion() or not is_visible_in_tree():return
-    screen=get_parent().get_parent() as Control
+    # Dread places AnimatedBg directly in a SubViewport. Measure it in
+    # that canvas, before the grayscale pass and the outer screen crop.
+    var canvas := get_parent().get_parent()
+    screen=canvas as Control
+    subview=canvas as SubViewport
     plane=Node2D.new();plane.name="LayeredArtwork";add_child(plane)
     var config: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://HiroIronclad/ui/connected_layers.json"))
     var weights_a: Texture2D=load("res://HiroIronclad/ui/rig_weights_a.res")
@@ -52,6 +57,7 @@ func build_if_shown() -> void:
         petal.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
         plane.add_child(petal);petals.append(petal)
     if screen!=null:screen.resized.connect(fit_screen)
+    if subview!=null:subview.size_changed.connect(fit_screen)
     get_parent().item_rect_changed.connect(fit_screen)
     fit_screen();call_deferred("fit_screen")
     set_process(true)
@@ -177,9 +183,14 @@ func fit_screen() -> void:
     if not is_inside_tree() or is_queued_for_deletion():
         return
     var host := get_parent() as CanvasItem
-    if not is_instance_valid(host) or not is_instance_valid(screen) or not is_instance_valid(backdrop):
+    if not is_instance_valid(host) or not is_instance_valid(backdrop):
         return
-    if screen.size.x<1.0 or screen.size.y<1.0:
+    var bounds := Vector2.ZERO
+    if is_instance_valid(subview):
+        bounds=subview.get_visible_rect().size
+    elif is_instance_valid(screen):
+        bounds=screen.size
+    if bounds.x<1.0 or bounds.y<1.0:
         return
     var transform_in_screen: Transform2D=host.get_transform()
     var zoom_parent: Vector2=transform_in_screen.get_scale()
@@ -187,7 +198,7 @@ func fit_screen() -> void:
         return
     parent_pose=transform_in_screen
     scale=Vector2.ONE/zoom_parent
-    size=screen.size
+    size=bounds
     position=transform_in_screen.affine_inverse().origin
     var cover: Vector2=size/ART_SIZE
     # Keep the source proportions. Never push the head or the grounded
@@ -208,6 +219,7 @@ func fit_screen() -> void:
     materials[0].set_shader_parameter("canvas_extent",backdrop.size)
 
 func _exit_tree() -> void:
+    if is_instance_valid(subview) and subview.size_changed.is_connected(fit_screen):subview.size_changed.disconnect(fit_screen)
     if is_instance_valid(screen) and screen.resized.is_connected(fit_screen):screen.resized.disconnect(fit_screen)
     var parent=get_parent()
     if is_instance_valid(parent) and parent.item_rect_changed.is_connected(fit_screen):parent.item_rect_changed.disconnect(fit_screen)

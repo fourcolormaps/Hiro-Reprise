@@ -228,8 +228,10 @@ internal static class MeetImpact
 // committed HP changes, never damage previews or dry runs.
 [HarmonyPatch(typeof(Creature),nameof(Creature.LoseHpInternal))]
 internal static class LastBossHit{
-    static void Prefix(Creature __instance,bool dryRun,out bool __state)=>
-        __state=!dryRun&&__instance.IsEnemy&&__instance.IsAlive;
+    // Public passes ValueProp, beta passes dryRun. A preview never changes
+    // CurrentHp. Require the actual alive-to-dead transition in Postfix.
+    static void Prefix(Creature __instance,out bool __state)=>
+        __state=__instance.IsEnemy&&__instance.IsAlive;
     static void Postfix(Creature __instance,bool __state){
         if(!__state||__instance.IsAlive||__instance.CombatState is not {} state||state.Players.Count!=1)return;
         if(PowerVisualSystem.Creatures.TryGetValue(state.Players[0].Creature,out var hero))

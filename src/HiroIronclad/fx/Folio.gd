@@ -336,7 +336,7 @@ func redraw_page(keep:String=""):
             b.add_theme_color_override("font_color",DUST)
     plate(p,52,815,244,1,EDGE)
     caption(p,"四色地图和GPT-6.3 Astra",23,819,302,30,18,GOLD,true,1)
-    caption(p,"非官方同人作品  ·  AI利用  ·  v2.0.0",19,850,310,30,16,DUST,false,1)
+    caption(p,"非官方同人作品  ·  AI利用  ·  v2.0.1",19,850,310,30,16,DUST,false,1)
     caption(p,TABS[group],373,34,600,58,37,IVORY,true)
     caption(p,MOTTO[group],374,95,1040,34,20,DUST)
     var current=PROFILE_CODES.find(draft.get("PresentationMode","Custom"))

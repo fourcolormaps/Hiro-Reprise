@@ -25,9 +25,17 @@ internal static class OnUpdate
     [HarmonyPriority(Priority.Last)]
     static void Postfix(NCard __instance)=>Catalog.Refresh(__instance);
 }
-[HarmonyPatch(typeof(NCard),nameof(NCard.SetPortraitTexture))]
 internal static class OnInspect
 {
+    internal static bool HasSetter {get;private set;}
+    internal static void Install(Harmony harmony)
+    {
+        // v0.111 ends inspect with UpdateVisuals. Only v0.115 replaces
+        // the portrait once more afterwards.
+        var set=typeof(NCard).GetMethod("SetPortraitTexture",[typeof(Texture2D)]);
+        HasSetter=set!=null;
+        if(set!=null)harmony.Patch(set,postfix:new HarmonyMethod(typeof(OnInspect),nameof(Postfix)));
+    }
     static void Postfix(NCard __instance)=>Catalog.Refresh(__instance,true);
 }
 [HarmonyPatch(typeof(NCard),nameof(NCard.OnFreedToPool))]
@@ -97,7 +105,11 @@ internal static class OnInspectComplete
     [HarmonyPriority(Priority.Last)]
     static void Postfix(MegaCrit.Sts2.Core.Nodes.Screens.NInspectCardScreen __instance)
     {
+        var card=__instance.GetNodeOrNull<NCard>("Card");
+        // Public has no second portrait write. Upgrade the hand texture
+        // to the detailed painting here, once the preview has its model.
+        if(!OnInspect.HasSetter&&card!=null)Catalog.Refresh(card,true);
         if(SkinFollow.Linked&&SkinFollow.HiroSelected&&Catalog.Style!="Classic")
-            Catalog.FinishInspect(__instance.GetNodeOrNull<NCard>("Card"));
+            Catalog.FinishInspect(card);
     }
 }

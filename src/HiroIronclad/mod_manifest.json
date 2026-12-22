@@ -3,10 +3,10 @@
   "name": "二阶堂希罗 · 如果再来一次",
   "author": "四色地图和GPT-6.3 Astra",
   "description": "非官方同人作品 · AI利用。以二阶堂希罗替换铁甲战士的外观，含三种战斗形态、卡牌演出、希罗与艾玛的同行场景和主题曲。仅改变视听表现。",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "has_pck": true,
   "has_dll": true,
   "affects_gameplay": false,
   "dependencies": [],
-  "min_game_version": "0.115.0"
+  "min_game_version": "0.111.1"
 }

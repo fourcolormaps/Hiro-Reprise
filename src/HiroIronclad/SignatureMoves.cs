@@ -126,7 +126,7 @@ internal sealed class SignatureCast(AttackCommand command,PowerVisualContext vis
             if(!Painted||!Duet.Settings.AttackLight||!SignatureEffects.Available)return null;
             if(_active&&art=="fiend")visual.LightPyre(_beat);
             if(!_active||!PowerVisualSystem.Settings.AttackLight)return null;
-            var aim=command.SingleTarget??command.CardPlay?.Target;
+            var aim=CombatViews.Target(command)??command.CardPlay?.Target;
             _skin=SignatureEffects.Skin(visual);
             // An autoplay can be a return from Exhaust or another card's
             // instruction. Mark the automatic echo, never infer a pile move.

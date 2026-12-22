@@ -77,6 +77,11 @@ internal static class Workshop
     public static void Prepare(string source, string work, IReadOnlyDictionary<string, byte[]> scripts)
     {
         var entries = ReadList("workshop");
+        // The character PCK and embedded art may also come from the verified
+        // 2.0.0 build. Require a matching pair, never an arbitrary local DLL.
+        var legacy = ReadList("base-2.0.0");
+        var sourceHero = File.ReadAllBytes(Path.Combine(source, Hero));
+        bool previous = Convert.ToHexStringLower(SHA256.HashData(sourceHero)) == legacy[Hero];
         string output = Path.Combine(work, "content");
         foreach (string path in entries.Keys.OrderBy(p => p is Hero or Pack ? 0 : 1))
         {
@@ -89,8 +94,13 @@ internal static class Workshop
                 continue;
             }
 
-            byte[] bytes = File.ReadAllBytes(Path.Combine(source, path));
-            RequireDigest(path, entries[path], bytes);
+            byte[] bytes = path switch
+            {
+                Hero => sourceHero,
+                "README.txt" => File.ReadAllBytes("docs/PLAYER.md"),
+                _ => File.ReadAllBytes(Path.Combine(source, path))
+            };
+            RequireDigest(path, previous && (path is Hero or Pack) ? legacy[path] : entries[path], bytes);
             switch (path)
             {
                 case Hero:
@@ -117,6 +127,6 @@ internal static class Workshop
             throw new InvalidDataException("Output file list differs from the Workshop release.");
         foreach (var (path, digest) in expected)
             RequireDigest(path, digest, File.ReadAllBytes(Path.Combine(content, path)));
-        Console.WriteLine($"Verified {expected.Count} files against the 2.0.0 content manifest (SHA-256).");
+        Console.WriteLine($"Verified {expected.Count} files against the 2.0.1 content manifest (SHA-256).");
     }
 }

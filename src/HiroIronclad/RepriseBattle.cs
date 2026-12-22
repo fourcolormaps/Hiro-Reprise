@@ -146,7 +146,7 @@ internal sealed partial class PowerVisualContext
     {
         if(!_boss||_won||!_solo||!Plan.EnableBossFinish||!Plan.EnableCurtainCall||!victim.IsPrimaryEnemy||
             _creature.CombatState is not {} state||state.Enemies.Any(x=>x!=victim&&x.IsAlive&&x.IsPrimaryEnemy))return;
-        if(NCombatRoom.Instance?.GetCreatureNodeIncludingDying(victim) is not {} foe||!foe.IsInsideTree())return;
+        if(CombatViews.IncludingDying(victim) is not {} foe||!foe.IsInsideTree())return;
         _lastCut=foe.Hitbox.GetGlobalRect().GetCenter();
         if(ShowMoment("rp_final") is {} line){
             line.ZIndex=Sprite.ZIndex+4;

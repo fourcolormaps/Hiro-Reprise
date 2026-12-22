@@ -86,7 +86,7 @@ internal static partial class Catalog
     static T Read<T>(string filename,T fallback) where T:class
     {
         try{
-            var store=MegaCrit.Sts2.Core.Modding.ModStorage.For("HiroCards");
+            var store=new Hiro.Compatibility.AccountFiles("HiroCards");
             // User overrides take priority. Never let preferences replace the
             // immutable 90-card catalog shipped with the mod.
             string? json=filename=="settings.json" && store.Exists(filename)
